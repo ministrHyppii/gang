@@ -1,0 +1,16 @@
+node_modules/
+dist/
+.env
+.data/
+*.sqlite*
+*.zip
+test-results/
+playwright-report/
+backups/
+generated_images/
+.dev.vars
+.dev.vars.*
+!.dev.vars.example
+.wrangler/
+.env.*
+!.env.example

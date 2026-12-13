@@ -1,0 +1,42 @@
+name: Развёртывание в Cloudflare
+on:
+  workflow_dispatch:
+    inputs:
+      maintenance:
+        description: Приостановить API для переноса или обслуживания
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: slay-cloudflare-production
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: production
+    env:
+      CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      APP_ORIGIN: ${{ vars.APP_ORIGIN }}
+      DISCORD_CLIENT_ID: ${{ vars.DISCORD_CLIENT_ID }}
+      TURNSTILE_SITE_KEY: ${{ vars.TURNSTILE_SITE_KEY }}
+      OWNER_DISCORD_ID: ${{ secrets.OWNER_DISCORD_ID }}
+      DISCORD_CLIENT_SECRET: ${{ secrets.DISCORD_CLIENT_SECRET }}
+      TURNSTILE_SECRET_KEY: ${{ secrets.TURNSTILE_SECRET_KEY }}
+      MAINTENANCE_TOKEN: ${{ secrets.MAINTENANCE_TOKEN }}
+      PUBLIC_DISABLED: ${{ inputs.maintenance }}
+      WRANGLER_SEND_METRICS: 'false'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npm run check
+      - run: npm test
+      - run: npm run test:cloudflare
+      - run: bash infrastructure/deploy.sh

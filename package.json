@@ -1,0 +1,45 @@
+{
+  "name": "slay-award-parody",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "dev": "node --env-file-if-exists=.env backend/src/local.ts",
+    "build": "vite build frontend",
+    "check": "tsc --noEmit && tsc --noEmit -p tsconfig.worker.json",
+    "test": "node --test tests/api.test.ts",
+    "db:backup": "node --env-file-if-exists=.env database/backup.ts",
+    "test:browser": "node tests/browser.ts",
+    "dev:cloudflare": "npm run build && wrangler dev --var APP_ENV:development",
+    "db:cloudflare": "node --env-file-if-exists=.env database/cloudflare-backup.ts",
+    "db:migrate:ydb": "node --env-file-if-exists=.env database/migrate.ts",
+    "deploy:cloudflare": "bash infrastructure/deploy.sh",
+    "test:cloudflare": "node tests/cloudflare.test.ts"
+  },
+  "dependencies": {
+    "marked": "^16.4.2",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0",
+    "ydb-sdk": "^5.11.0",
+    "zod": "^4.1.12"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261210.1",
+    "@fontsource-variable/manrope": "^5.2.8",
+    "@fontsource-variable/unbounded": "^5.2.8",
+    "@playwright/test": "^1.56.1",
+    "@tailwindcss/vite": "^4.1.15",
+    "@types/node": "^22.15.0",
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "@vitejs/plugin-react": "^5.1.0",
+    "esbuild": "^0.25.0",
+    "miniflare": "^5.20261208.1",
+    "tailwindcss": "^4.1.15",
+    "typescript": "^5.9.3",
+    "vite": "^7.2.2",
+    "wrangler": "^4.173.1"
+  }
+}

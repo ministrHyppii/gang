@@ -1,0 +1,175 @@
+CREATE TABLE IF NOT EXISTS `users` (
+  id Utf8 NOT NULL,
+  scope Utf8 NOT NULL,
+  payload Utf8 NOT NULL,
+  INDEX by_scope GLOBAL ON (scope),
+  PRIMARY KEY (id)
+);
+
+CREATE TABLE IF NOT EXISTS `roles` (
+  id Utf8 NOT NULL,
+  scope Utf8 NOT NULL,
+  payload Utf8 NOT NULL,
+  INDEX by_scope GLOBAL ON (scope),
+  PRIMARY KEY (id)
+);
+
+CREATE TABLE IF NOT EXISTS `user_roles` (
+  id Utf8 NOT NULL,
+  scope Utf8 NOT NULL,
+  payload Utf8 NOT NULL,
+  INDEX by_scope GLOBAL ON (scope),
+  PRIMARY KEY (id)
+);
+
+CREATE TABLE IF NOT EXISTS `categories` (
+  id Utf8 NOT NULL,
+  scope Utf8 NOT NULL,
+  payload Utf8 NOT NULL,
+  INDEX by_scope GLOBAL ON (scope),
+  PRIMARY KEY (id)
+);
+
+CREATE TABLE IF NOT EXISTS `nominations` (
+  id Utf8 NOT NULL,
+  scope Utf8 NOT NULL,
+  payload Utf8 NOT NULL,
+  INDEX by_scope GLOBAL ON (scope),
+  PRIMARY KEY (id)
+);
+
+CREATE TABLE IF NOT EXISTS `nominees` (
+  id Utf8 NOT NULL,
+  scope Utf8 NOT NULL,
+  payload Utf8 NOT NULL,
+  INDEX by_scope GLOBAL ON (scope),
+  PRIMARY KEY (id)
+);
+
+CREATE TABLE IF NOT EXISTS `nomination_members` (
+  id Utf8 NOT NULL,
+  scope Utf8 NOT NULL,
+  payload Utf8 NOT NULL,
+  INDEX by_scope GLOBAL ON (scope),
+  PRIMARY KEY (id)
+);
+
+CREATE TABLE IF NOT EXISTS `votes` (
+  id Utf8 NOT NULL,
+  scope Utf8 NOT NULL,
+  payload Utf8 NOT NULL,
+  INDEX by_scope GLOBAL ON (scope),
+  PRIMARY KEY (id)
+);
+
+CREATE TABLE IF NOT EXISTS `sessions` (
+  id Utf8 NOT NULL,
+  scope Utf8 NOT NULL,
+  payload Utf8 NOT NULL,
+  INDEX by_scope GLOBAL ON (scope),
+  PRIMARY KEY (id)
+);
+
+CREATE TABLE IF NOT EXISTS `announcements` (
+  id Utf8 NOT NULL,
+  scope Utf8 NOT NULL,
+  payload Utf8 NOT NULL,
+  INDEX by_scope GLOBAL ON (scope),
+  PRIMARY KEY (id)
+);
+
+CREATE TABLE IF NOT EXISTS `pages` (
+  id Utf8 NOT NULL,
+  scope Utf8 NOT NULL,
+  payload Utf8 NOT NULL,
+  INDEX by_scope GLOBAL ON (scope),
+  PRIMARY KEY (id)
+);
+
+CREATE TABLE IF NOT EXISTS `page_blocks` (
+  id Utf8 NOT NULL,
+  scope Utf8 NOT NULL,
+  payload Utf8 NOT NULL,
+  INDEX by_scope GLOBAL ON (scope),
+  PRIMARY KEY (id)
+);
+
+CREATE TABLE IF NOT EXISTS `media` (
+  id Utf8 NOT NULL,
+  scope Utf8 NOT NULL,
+  payload Utf8 NOT NULL,
+  INDEX by_scope GLOBAL ON (scope),
+  PRIMARY KEY (id)
+);
+
+CREATE TABLE IF NOT EXISTS `settings` (
+  id Utf8 NOT NULL,
+  scope Utf8 NOT NULL,
+  payload Utf8 NOT NULL,
+  INDEX by_scope GLOBAL ON (scope),
+  PRIMARY KEY (id)
+);
+
+CREATE TABLE IF NOT EXISTS `theme_settings` (
+  id Utf8 NOT NULL,
+  scope Utf8 NOT NULL,
+  payload Utf8 NOT NULL,
+  INDEX by_scope GLOBAL ON (scope),
+  PRIMARY KEY (id)
+);
+
+CREATE TABLE IF NOT EXISTS `voting_periods` (
+  id Utf8 NOT NULL,
+  scope Utf8 NOT NULL,
+  payload Utf8 NOT NULL,
+  INDEX by_scope GLOBAL ON (scope),
+  PRIMARY KEY (id)
+);
+
+CREATE TABLE IF NOT EXISTS `results` (
+  id Utf8 NOT NULL,
+  scope Utf8 NOT NULL,
+  payload Utf8 NOT NULL,
+  INDEX by_scope GLOBAL ON (scope),
+  PRIMARY KEY (id)
+);
+
+CREATE TABLE IF NOT EXISTS `audit_logs` (
+  id Utf8 NOT NULL,
+  scope Utf8 NOT NULL,
+  payload Utf8 NOT NULL,
+  INDEX by_scope GLOBAL ON (scope),
+  PRIMARY KEY (id)
+);
+
+CREATE TABLE IF NOT EXISTS `content_versions` (
+  id Utf8 NOT NULL,
+  scope Utf8 NOT NULL,
+  payload Utf8 NOT NULL,
+  INDEX by_scope GLOBAL ON (scope),
+  PRIMARY KEY (id)
+);
+
+CREATE TABLE IF NOT EXISTS `vote_events` (
+  id Utf8 NOT NULL,
+  scope Utf8 NOT NULL,
+  payload Utf8 NOT NULL,
+  INDEX by_scope GLOBAL ON (scope),
+  PRIMARY KEY (id)
+);
+
+CREATE TABLE IF NOT EXISTS `tallies` (
+  id Utf8 NOT NULL,
+  scope Utf8 NOT NULL,
+  payload Utf8 NOT NULL,
+  INDEX by_scope GLOBAL ON (scope),
+  PRIMARY KEY (id)
+);
+
+CREATE TABLE IF NOT EXISTS `rate_limits` (
+  id Utf8 NOT NULL,
+  scope Utf8 NOT NULL,
+  payload Utf8 NOT NULL,
+  INDEX by_scope GLOBAL ON (scope),
+  PRIMARY KEY (id)
+);
