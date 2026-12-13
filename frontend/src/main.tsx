@@ -27,7 +27,7 @@ function Login({ me }: { me?: Me }) {
     if (window.turnstile) init();
     else {
       const script = document.createElement('script');
-      script.src = 'https://smartcaptcha.yandexcloud.net/captcha.js?render=onload';
+      script.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
       script.async = true;
       script.onload = init;
       script.onerror = () => { if (active) setError('Turnstile недоступен. Обновите страницу.'); };
