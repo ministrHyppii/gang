@@ -12,8 +12,8 @@ import { Arrow, Ranking, Star, Timer, themeStyle, useClock } from './ui.tsx';
 type Profile = NonNullable<Me['profile']>;
 type Data = { categories: Category[]; nominations: Nomination[]; nominees: Nominee[]; members: Member[]; announcements: Announcement[]; pages: Document<Page>[]; theme: Document<Theme> };
 type Collection = 'categories' | 'nominations' | 'nominees' | 'members' | 'announcements';
-type Tab = 'stats' | 'votes' | 'period' | 'site' | 'theme' | 'pages' | 'users' | Collection;
-const labels: Record<Tab, string> = { stats: 'Сводка и голоса', votes: 'Управление голосами', period: 'Сроки и публикация', categories: 'Категории', nominations: 'Номинации', nominees: 'Участники', members: 'Состав номинаций', announcements: 'Объявления', pages: 'Страницы', theme: 'Оформление и тексты', users: 'Пользователи', site: 'Доступ и обновление' };
+type Tab = 'stats' | 'votes' | 'suggestions' | 'period' | 'site' | 'theme' | 'pages' | 'users' | Collection;
+const labels: Record<Tab, string> = { stats: 'Сводка и голоса', votes: 'Управление голосами', suggestions: 'Предложения', period: 'Сроки и публикация', categories: 'Категории', nominations: 'Номинации', nominees: 'Участники', members: 'Состав номинаций', announcements: 'Объявления', pages: 'Страницы', theme: 'Оформление и тексты', users: 'Пользователи', site: 'Доступ и обновление' };
 const phaseLabels = { pending: 'Ожидание', open: 'Голосование открыто', paused: 'Пауза', ended: 'Завершено' };
 const statusChoices: Choice[] = [['visible', 'Видимый'], ['hidden', 'Скрытый'], ['archived', 'Архив']];
 const periodChoices: Choice[] = [['scheduled', 'По расписанию'], ['paused', 'На паузе'], ['ended', 'Завершить досрочно']];
@@ -101,13 +101,14 @@ export default function Admin({ profile, site, updateSite }: { profile: Profile;
   };
   const collection = (['categories', 'nominations', 'nominees', 'members', 'announcements'] as Collection[]).find(item => item === tab);
   return <main className="wrap page admin">
-    <div className="eyebrow"><Star /> {profile.role === 'owner' ? 'Владелец' : profile.role === 'admin' ? 'Администратор' : 'Модератор'}</div><h1>Управление премией</h1>
+    <div className="eyebrow"><Star /> {profile.role === 'owner' ? 'Владелец' : profile.role === 'moderator' ? 'Модератор · ранг 1' : `Администратор · ранг ${profile.role === 'admin' ? 3 : Number(profile.role.replace('admin', ''))}`}</div><h1>Управление премией</h1>
     <nav className="admin-tabs" aria-label="Разделы управления">
       {(Object.keys(labels) as Tab[]).filter(key => key === 'users' ? profile.role === 'owner' : elevated || key === 'announcements' || key === 'nominees').map(key => <button key={key} type="button" className={key === tab ? 'chosen' : ''} onClick={() => { setTab(key); setNotice(''); }}>{labels[key]}</button>)}
     </nav>
     {notice && <p className="status-message" role="status">{notice}</p>}
     {tab === 'stats' && <Dashboard report={report} loading={loading} refresh={refreshStats} nominations={data?.nominations ?? []} range={chartRange} setRange={setChartRange} nomination={chartNomination} setNomination={setChartNomination} />}
     {tab === 'votes' && report && data && <VotesPanel report={report} nominations={data.nominations} csrf={csrf} refresh={refreshStats} notice={setNotice} />}
+    {tab === 'suggestions' && <SuggestionsAdmin csrf={csrf} notice={setNotice} />}
     {tab === 'period' && report && <PeriodForm key={JSON.stringify(report.period)} report={report} csrf={csrf} save={save} refresh={refreshStats} error={setNotice} />}
     {tab === 'site' && report && <SiteForm key={JSON.stringify(report.site)} report={report} csrf={csrf} save={save} refresh={refreshStats} error={setNotice} />}
     {tab === 'users' && <Users csrf={csrf} notice={setNotice} />}
@@ -233,6 +234,26 @@ function VotesPanel({ report, nominations, csrf, refresh, notice }: { report: Ad
   </section>;
 }
 
+type Suggestion = { id: string; userId: string; title: string; kind: string; details: string; status: string; closed: boolean; createdAt: number; updatedAt: number };
+type SuggestionMessage = { id: string; userId: string; role: string; body: string; at: number };
+function SuggestionsAdmin({ csrf, notice }: { csrf: string; notice: (value: string) => void }) {
+  const [rows, setRows] = useState<Suggestion[]>([]);
+  const [selected, setSelected] = useState<Suggestion>();
+  const [messages, setMessages] = useState<SuggestionMessage[]>([]);
+  const [reply, setReply] = useState('');
+  const [status, setStatus] = useState('');
+  const refresh = async () => { try { const data = await api<Suggestion[]>('/api/admin/suggestions'); setRows(data); if (selected) setSelected(data.find(row => row.id === selected.id)); } catch (error) { notice(message(error)); } };
+  useEffect(() => { void refresh(); }, []);
+  useEffect(() => { if (!selected) return; setStatus(selected.status); api<SuggestionMessage[]>(`/api/suggestions/${selected.id}/messages`).then(setMessages).catch(error => notice(message(error))); }, [selected?.id]);
+  return <div className="admin-columns"><aside className="panel"><h2>Входящие предложения</h2>{rows.map(row => <button className={`suggestion-item ${selected?.id === row.id ? 'chosen' : ''}`} key={row.id} onClick={() => setSelected(row)}><strong>{row.title}</strong><span>{row.status}{row.closed ? ' · закрыто' : ''}</span></button>)}</aside>
+    <section className="panel">{selected ? <><div className="panel-heading"><div><h2>{selected.title}</h2><p className="muted">{selected.kind} · Discord {selected.userId} · {date(selected.createdAt)}</p></div><button className="button ghost" onClick={async () => { try { await api(`/api/admin/suggestions/${selected.id}`, 'PATCH', { status, closed: !selected.closed }, csrf); await refresh(); } catch (e) { notice(message(e)); } }}>{selected.closed ? 'Открыть' : 'Закрыть'}</button></div>
+      <label className="form-field">Статус<select value={status} onChange={event => setStatus(event.target.value)}><option>На рассмотрении</option><option>Принято</option><option>Отклонено</option><option value="custom">Другой статус…</option></select></label>{status === 'custom' && <input aria-label="Свой статус" placeholder="Введите название статуса" onChange={event => setStatus(event.target.value)} />}
+      <button className="button ghost" onClick={async () => { try { await api(`/api/admin/suggestions/${selected.id}`, 'PATCH', { status, closed: selected.closed }, csrf); await refresh(); } catch (e) { notice(message(e)); } }}>Сохранить статус</button>
+      <div className="suggestion-chat">{messages.map(row => <p key={row.id}><strong>{row.role === 'user' ? 'Автор' : 'Администрация'}</strong> · {date(row.at)}<br />{row.body}</p>)}</div>
+      {!selected.closed && <form onSubmit={async event => { event.preventDefault(); try { await api(`/api/suggestions/${selected.id}/messages`, 'POST', { body: reply }, csrf); setReply(''); setMessages(await api(`/api/suggestions/${selected.id}/messages`)); } catch (e) { notice(message(e)); } }}><textarea value={reply} onChange={event => setReply(event.target.value)} placeholder="Ответ пользователю" required /><button className="button primary">Ответить</button></form>}
+    </> : <p className="muted">Выберите предложение.</p>}</section></div>;
+}
+
 function PeriodForm({ report, csrf, save, refresh, error }: { report: AdminStats; csrf: string; save: Save; refresh: () => void; error: (value: string) => void }) {
   const [value, setValue] = useState<Period>(report.period);
   return <section className="panel"><h2>Общее голосование</h2><p>{phaseLabels[report.status]}</p>
@@ -266,7 +287,7 @@ function Users({ csrf, notice }: { csrf: string; notice: (value: string) => void
   type UserRow = { user: { id: string; name: string }; role: string };
   const [users, setUsers] = useState<UserRow[]>([]);
   useEffect(() => { api<UserRow[]>('/api/admin/users').then(setUsers).catch(cause => notice(message(cause))); }, [notice]);
-  const names: Record<string, string> = { user: 'Пользователь', moderator: 'Модератор', admin: 'Администратор', owner: 'Владелец' };
+  const names: Record<string, string> = { user: 'Пользователь', moderator: 'Администратор · ранг 1', admin1: 'Администратор · ранг 1', admin2: 'Администратор · ранг 2', admin: 'Администратор · ранг 3', admin3: 'Администратор · ранг 3', admin4: 'Администратор · ранг 4', admin5: 'Администратор · ранг 5', owner: 'Владелец · ранг 6' };
   return <section className="panel"><h2>Роли пользователей</h2>
     {users.map(row => <div className="user-row" key={row.user.id}><span>{row.user.name} · {row.user.id}</span>
       <select aria-label={`Роль ${row.user.name}`} disabled={row.role === 'owner'} value={row.role} onChange={async event => {
@@ -285,6 +306,9 @@ function Users({ csrf, notice }: { csrf: string; notice: (value: string) => void
 const themeFields: Field[] = [
   { key: 'name', label: 'Название премии' }, { key: 'logo', label: 'Логотип', type: 'image' },
   { key: 'favicon', label: 'Favicon', type: 'image' }, { key: 'banner', label: 'Главный баннер', type: 'image' },
+  { key: 'audioTitle', label: 'Название радио или музыки' }, { key: 'audioUrl', label: 'Прямая HTTPS-ссылка на поток' },
+  { key: 'audioLoop', label: 'Зациклить аудио', type: 'toggle' },
+  { key: 'buttonSound', label: 'Звук кнопок по умолчанию', choices: [['switch', 'Переключатель'], ['soft', 'Мягкий щелчок'], ['pop', 'Короткий сигнал']] },
   { key: 'background', label: 'Фон сайта', type: 'image' }, { key: 'base', label: 'Цвет фона', type: 'color' },
   { key: 'surface', label: 'Цвет панелей', type: 'color' }, { key: 'foreground', label: 'Цвет текста', type: 'color' },
   { key: 'accent', label: 'Акцент', type: 'color' }, { key: 'font', label: 'Шрифт заголовков', choices: [['Unbounded', 'Unbounded'], ['Manrope', 'Manrope'], ['system-ui', 'Системный']] },

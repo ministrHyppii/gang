@@ -53,7 +53,8 @@ export async function identity(tx: Transaction, request: Request, config: Config
   const user = await tx.get<User>('users', session.userId);
   if (!user) return null;
   const assigned = await tx.get<Row & { role: Role }>('user_roles', user.id);
-  return { user, role: user.id === config.ownerId ? 'owner' : assigned?.role === 'admin' || assigned?.role === 'moderator' ? assigned.role : 'user', csrf: session.csrf, sessionId };
+  const allowed = roles.includes(assigned?.role as Role) ? assigned!.role : 'user';
+  return { user, role: user.id === config.ownerId ? 'owner' : allowed, csrf: session.csrf, sessionId };
 }
 export function csrf(request: Request, actor: Identity) {
   const candidate = Buffer.from(request.headers.get('x-csrf-token') ?? '');
@@ -62,7 +63,8 @@ export function csrf(request: Request, actor: Identity) {
 }
 export function permit(actor: Identity | null, minimum: Role) {
   if (actor === null) return fail(401, 'Войдите через Discord');
-  if (roles.indexOf(actor.role) < roles.indexOf(minimum)) fail(403, 'Недостаточно прав');
+  const levels: Record<Role, number> = { user: 0, moderator: 1, admin1: 1, admin2: 2, admin: 3, admin3: 3, admin4: 4, admin5: 5, owner: 6 };
+  if (levels[actor.role] < levels[minimum]) fail(403, 'Недостаточно прав');
   return actor;
 }
 

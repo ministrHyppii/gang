@@ -3,7 +3,7 @@ export const tables = [
   'nomination_members', 'votes', 'sessions', 'announcements', 'pages',
   'page_blocks', 'media', 'settings', 'theme_settings', 'voting_periods',
   'results', 'audit_logs', 'content_versions', 'vote_events', 'tallies',
-  'rate_limits',
+  'rate_limits', 'suggestions', 'suggestion_messages',
 ] as const;
 export type Table = typeof tables[number];
 export type Row = { id: string; scope: string };

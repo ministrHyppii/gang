@@ -77,6 +77,60 @@ function Profile({ me, refresh }: { me?: Me; refresh: () => void }) {
   </section></main>;
 }
 
+type SuggestionRow = { id: string; title: string; kind: string; details: string; status: string; closed: boolean; createdAt: number; updatedAt: number };
+type SuggestionMessage = { id: string; role: string; body: string; at: number };
+function SuggestionsPage({ me }: { me?: Me }) {
+  const [rows, setRows] = useState<SuggestionRow[]>([]);
+  const [selected, setSelected] = useState<SuggestionRow>();
+  const [messages, setMessages] = useState<SuggestionMessage[]>([]);
+  const [title, setTitle] = useState('');
+  const [kind, setKind] = useState('nomination');
+  const [details, setDetails] = useState('');
+  const [reply, setReply] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const profile = me?.profile;
+  const refresh = async () => { if (!profile) return; try { const data = await api<SuggestionRow[]>('/api/suggestions'); setRows(data); if (selected) setSelected(data.find(row => row.id === selected.id)); } catch (e) { setError(message(e)); } };
+  useEffect(() => { void refresh(); }, [profile?.user.id]);
+  useEffect(() => { if (!profile || !selected) return; api<SuggestionMessage[]>(`/api/suggestions/${selected.id}/messages`).then(setMessages).catch(e => setError(message(e))); }, [profile?.user.id, selected?.id]);
+  if (!profile) return <main className="wrap page"><h1>Предложения</h1><p>Войдите через Discord, чтобы отправить идею и следить за её статусом.</p><a className="button discord" href="/login?from=/suggestions">Войти через Discord</a></main>;
+  return <main className="wrap page"><div className="eyebrow"><Star /> Связь с администрацией</div><h1>Предложения</h1><p className="muted">Предлагайте номинации, участников и улучшения. Обсуждение увидят вы и администрация.</p>
+    <div className="admin-columns"><section className="panel"><h2>Новое предложение</h2><p className="muted">Пишите по теме, не отправляйте личные данные или ссылки на подозрительные файлы. Администрация ответит в чате.</p><form onSubmit={async event => { event.preventDefault(); setBusy(true); try { const row = await api<SuggestionRow>('/api/suggestions', 'POST', { title, kind, details }, profile.csrf); setRows([row, ...rows]); setSelected(row); setTitle(''); setDetails(''); setError('Предложение отправлено'); } catch (e) { setError(message(e)); } finally { setBusy(false); } }}><label className="form-field">Тип<select value={kind} onChange={event => setKind(event.target.value)}><option value="nomination">Номинация</option><option value="participant">Участник</option><option value="other">Другая идея</option></select></label><label className="form-field">Краткое название<input value={title} onChange={event => setTitle(event.target.value)} minLength={3} maxLength={120} required /></label><label className="form-field">Подробности<textarea value={details} onChange={event => setDetails(event.target.value)} minLength={10} maxLength={4000} required /></label><button className="button primary" disabled={busy}>Отправить</button></form>
+      <h2>Мои предложения</h2>{rows.map(row => <button className={`suggestion-item ${selected?.id === row.id ? 'chosen' : ''}`} key={row.id} onClick={() => setSelected(row)}><strong>{row.title}</strong><span>{row.status}{row.closed ? ' · обсуждение закрыто' : ''}</span></button>)}</section>
+      <section className="panel"><h2>{selected?.title ?? 'Чат с администрацией'}</h2>{selected ? <><p className="status-message">Статус: {selected.status}{selected.closed ? ' · закрыто' : ''}</p><div className="suggestion-chat">{messages.map(row => <p key={row.id}><strong>{row.role === 'user' ? 'Вы' : 'Администрация'}</strong><br />{row.body}</p>)}</div>{!selected.closed && <form onSubmit={async event => { event.preventDefault(); try { await api(`/api/suggestions/${selected.id}/messages`, 'POST', { body: reply }, profile.csrf); setReply(''); setMessages(await api(`/api/suggestions/${selected.id}/messages`)); } catch (e) { setError(message(e)); } }}><label className="form-field">Сообщение<textarea value={reply} onChange={event => setReply(event.target.value)} required maxLength={3000} /></label><button className="button primary">Отправить</button></form>}</> : <p className="muted">Отправьте идею или выберите предложение из списка.</p>}</section></div>{error && <p role="status">{error}</p>}</main>;
+}
+
+function SiteAudio({ theme }: { theme?: PublicSite['theme'] }) {
+  const [enabled, setEnabled] = useState(() => localStorage.getItem('gang-sounds-enabled') === 'true');
+  const [volume, setVolume] = useState(() => Number(localStorage.getItem('gang-sounds-volume') ?? 0.35));
+  useEffect(() => {
+    const play = async (event: MouseEvent) => {
+      const target = event.target as Element | null;
+      if (!enabled || !target?.closest('button, .button')) return;
+      const AudioContextType = window.AudioContext;
+      if (!AudioContextType) return;
+      const context = new AudioContextType();
+      if (context.state === 'suspended') await context.resume();
+      const oscillator = context.createOscillator();
+      const gain = context.createGain();
+      const frequency = theme?.buttonSound === 'soft' ? 520 : theme?.buttonSound === 'pop' ? 760 : 420;
+      oscillator.type = theme?.buttonSound === 'switch' ? 'square' : 'sine';
+      oscillator.frequency.setValueAtTime(frequency, context.currentTime);
+      oscillator.frequency.exponentialRampToValueAtTime(frequency * 0.72, context.currentTime + 0.045);
+      gain.gain.setValueAtTime(Math.max(.01, volume * .07), context.currentTime);
+      gain.gain.exponentialRampToValueAtTime(.001, context.currentTime + .055);
+      oscillator.connect(gain); gain.connect(context.destination); oscillator.start(); oscillator.stop(context.currentTime + .06);
+      window.setTimeout(() => void context.close(), 150);
+    };
+    document.addEventListener('click', play);
+    return () => document.removeEventListener('click', play);
+  }, [enabled, volume, theme?.buttonSound]);
+  return <div className="site-audio wrap">
+    {theme?.audioUrl && <div className="radio-player"><span><Star /> {theme.audioTitle || 'Радио'}</span><audio controls preload="none" loop={theme.audioLoop} src={theme.audioUrl}>Ваш браузер не поддерживает аудио.</audio></div>}
+    <div className="sound-settings"><label><input type="checkbox" checked={enabled} onChange={event => { setEnabled(event.target.checked); localStorage.setItem('gang-sounds-enabled', String(event.target.checked)); }} /> Звуки кнопок</label><label>Громкость <input type="range" min="0" max="1" step="0.05" value={volume} onChange={event => { setVolume(Number(event.target.value)); localStorage.setItem('gang-sounds-volume', event.target.value); }} /></label></div>
+  </div>;
+}
+
 function App() {
   const [url, setUrl] = useState(location.pathname + location.search + location.hash);
   const path = url.split(/[?#]/)[0].replace(/\/$/, '') || '/';
@@ -130,7 +184,7 @@ function App() {
   }, [site?.theme]);
   const theme = site?.theme;
   const isAdmin = path === '/admin' || path.startsWith('/admin/');
-  const editor = me?.profile && ['moderator', 'admin', 'owner'].includes(me.profile.role);
+  const editor = me?.profile && ['moderator', 'admin1', 'admin2', 'admin', 'admin3', 'admin4', 'admin5', 'owner'].includes(me.profile.role);
   const page = site?.pages.find(item => `/p/${item.id}` === path);
   const nomination = site?.nominations.find(item => `/nominations/${item.id}` === path);
   const nav = theme?.nav ?? [{ title: 'Главная', url: '/' }, { title: 'Номинации', url: '/nominations' }, { title: 'Правила', url: '/p/rules' }, { title: 'Итоги', url: '/results' }];
@@ -140,6 +194,7 @@ function App() {
       <a className="brand" href="/" aria-label={theme?.name ?? 'Gang Award'}>{theme?.logo ? <img src={theme.logo} alt={theme.name} /> : <><Star /><span>{theme?.name ?? 'Gang Award'}</span></>}</a>
       <button type="button" className="menu-toggle button ghost" aria-expanded={menu} onClick={() => setMenu(!menu)}>Меню</button>
       <nav className={menu ? 'nav opened' : 'nav'} aria-label="Основное меню">{nav.map(link => <a key={link.url + link.title} className={path === link.url || link.url === '/nominations' && path.startsWith('/nominations/') ? 'active' : ''} href={safeUrl(link.url)}>{link.title}</a>)}</nav>
+      {me?.profile && <a className="suggestions-link" href="/suggestions">Предложения</a>}
       <a className="button discord header-login" href={me?.profile ? '/profile' : path === '/login' ? '/login' : `/login?from=${path}`}><Discord /><span className="header-full">{me?.profile ? me.profile.user.name : 'Войти через Discord'}</span><span className="header-short">{me?.profile ? 'Профиль' : 'Войти'}</span></a>
     </div></header>
     {generalNotes.length > 0 && <div className="wrap"><Notes notes={generalNotes} /></div>}
@@ -147,6 +202,7 @@ function App() {
       : <main className="wrap page"><h1>Управление</h1><p>{authError || (!me ? 'Проверяем доступ…' : me.profile ? 'Для этого раздела нужны права модератора или администратора.' : 'Войдите через Discord для доступа к панели.')}</p>{me && !me.profile && <a className="button discord" href="/login?from=/admin"><Discord /> Войти через Discord</a>}</main>
       : path === '/login' ? <Login key={url} me={me} />
       : path === '/profile' ? <Profile me={me} refresh={() => setReload(value => value + 1)} />
+      : path === '/suggestions' ? <SuggestionsPage me={me} />
       : siteError ? <main className="wrap page"><h1>Сайт временно недоступен</h1><p>{siteError}</p><button className="button ghost" onClick={updateSite}>Повторить</button></main>
       : !site ? <main className="wrap page"><p className="muted">Загружаем премию…</p></main>
       : path === '/' ? <main><Home site={site} /></main>
@@ -155,6 +211,7 @@ function App() {
       : path === '/results' ? <ResultsPage refreshKey={`${site.status}:${site.resultsPublished}`} />
       : page ? <main className="wrap page"><h1>{page.title}</h1><Blocks page={page} site={site} /></main>
       : <main className="wrap page"><h1>Страница не найдена</h1><a className="button ghost" href="/">Вернуться на главную <Arrow /></a></main>}
+    <SiteAudio theme={theme} />
     <footer><div className="wrap footer-inner"><a className="brand" href="/"><Star /> {theme?.name ?? 'Gang Award'}</a><div><p>{theme?.footer}</p>{theme?.contact && <p>{theme.contact}</p>}</div><div className="socials">{theme?.socials.map(link => <a href={safeUrl(link.url)} key={link.url}>{link.title} <Arrow diagonal /></a>)}</div></div></footer>
   </div>;
 }

@@ -25,6 +25,7 @@ export const defaultTheme: Theme = {
   button: { title: 'Смотреть номинации', url: '/nominations' },
   nav: [{ title: 'Главная', url: '/' }, { title: 'Номинации', url: '/nominations' }, { title: 'Правила', url: '/p/rules' }, { title: 'Итоги', url: '/results' }],
   footer: 'Gang Award — премия сообщества ОДРП в Garry’s Mod.', contact: '', socials: [],
+  audioUrl: '', audioTitle: 'Радио Gang Award', audioLoop: false, buttonSound: 'switch',
 };
 export const defaultRules: Page = {
   id: 'rules', title: 'Правила премии', blocks: [{
@@ -324,6 +325,8 @@ export async function editRecord(tx: Transaction, table: EditableTable, input: u
   let scope = '';
   let next = { ...value, scope };
   let consequential = false;
+  const rank: Record<m.Role, number> = { user: 0, moderator: 1, admin1: 1, admin2: 2, admin: 3, admin3: 3, admin4: 4, admin5: 5, owner: 6 };
+  if (['categories', 'nominations', 'nomination_members'].includes(table) && rank[actor.role] < 2) fail(403, 'Для этого раздела нужен ранг администратора 2 или выше');
   const period = await getPeriod(tx);
   const now = Date.now();
   const frozen = phase(period, now) === 'ended';
@@ -382,6 +385,7 @@ export async function editRecord(tx: Transaction, table: EditableTable, input: u
     scope = `${note.placement}:${note.targetId}`;
   }
   if (consequential && actor.role === 'moderator') fail(403, 'Изменение влияет на итоги и требует прав администратора');
+  if (consequential && rank[actor.role] < 3) fail(403, 'Изменение влияет на итоги и доступно с ранга администратора 3');
   if (consequential && frozen) fail(409, 'Итоги зафиксированы');
   if (consequential && !confirmed) fail(409, 'Изменение влияет на голосование или результаты. Подтвердите действие');
   next.scope = scope;
@@ -406,4 +410,24 @@ export async function editDocument(tx: Transaction, kind: 'theme' | 'page', inpu
   await tx.put<Version>('content_versions', { id: randomUUID(), scope, value: data, at: Date.now(), by: user, action: input.action });
   await audit(tx, user, `content.${input.action}`, scope, undefined, { revision: doc.revision });
   return doc;
+}
+
+export async function createSuggestion(tx: Transaction, input: { id: string; userId: string; title: string; kind: 'nomination' | 'participant' | 'other'; details: string }) {
+  const now = Date.now();
+  const suggestion = { ...input, scope: input.userId, status: 'На рассмотрении', closed: false, createdAt: now, updatedAt: now };
+  await tx.put('suggestions', suggestion);
+  await tx.put('suggestion_messages', { id: randomUUID(), scope: suggestion.id, suggestionId: suggestion.id, userId: input.userId, role: 'user', body: input.details, at: now });
+  return suggestion;
+}
+
+export async function postSuggestionMessage(tx: Transaction, suggestionId: string, userId: string, role: m.Role, body: string) {
+  const suggestion = required(await tx.get<m.Suggestion>('suggestions', suggestionId));
+  const canModerate = role !== 'user';
+  if (!canModerate && suggestion.userId !== userId) fail(404, 'Предложение не найдено');
+  if (suggestion.closed) fail(409, 'Обсуждение закрыто');
+  const now = Date.now();
+  const message = { id: randomUUID(), scope: suggestionId, suggestionId, userId, role, body, at: now };
+  await tx.put<m.SuggestionMessage>('suggestion_messages', message);
+  await tx.put<m.Suggestion>('suggestions', { ...suggestion, updatedAt: now });
+  return message;
 }
