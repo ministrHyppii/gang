@@ -7,7 +7,7 @@ import { announce, publicCatalog } from './public.ts';
 import * as m from './model.ts';
 import type { AdminStats } from './types.ts';
 import {
-  assertSchedule, audit, catalog, dated, editable, editDocument, editRecord, fail, finalize,
+  assertSchedule, audit, catalog, clearVote, dated, deleteRecord, editable, editDocument, editRecord, fail, finalize,
   getPeriod, getTheme, HttpError, ownVote, phase, required, saveVote, settings, stats,
 } from './service.ts';
 import type { Document, EditableTable, SiteSettings, Version } from './service.ts';
@@ -72,8 +72,20 @@ export function makeApi(store: Store, cfg: Config, external = fetch) {
       if (operation === 'stats' && method === 'GET' || operation === 'results.csv' && method === 'GET') {
         permit(actor, 'admin');
         await rate(store, actor.user.id, 'stats', 15, 60);
-        const data = await store.run(tx => stats(tx, Date.now()));
+        const range = z.enum(['24h', '7d', '30d']).catch('24h').parse(url.searchParams.get('range') ?? '24h');
+        const nominationId = url.searchParams.get('nomination') || undefined;
+        const data = await store.run(tx => stats(tx, Date.now(), range, nominationId));
         return operation.endsWith('.csv') ? csv(data) : json(data);
+      }
+      if (operation === 'votes' && method === 'DELETE') {
+        permit(actor, 'admin');
+        const input = z.object({ nominationId: m.key, userId: z.string().regex(/^\d{16,22}$/) }).parse(await body(request));
+        return json(await store.run(tx => clearVote(tx, input.nominationId, input.userId, actor.user.id)));
+      }
+      const deleteMatch = operation.match(/^records\/(nominations|nominees|nomination_members)\/([a-z0-9][a-z0-9_-]{0,79})$/);
+      if (deleteMatch && method === 'DELETE') {
+        permit(actor, 'admin');
+        return json(await store.run(tx => deleteRecord(tx, deleteMatch[1] as 'nominations' | 'nominees' | 'nomination_members', deleteMatch[2], actor.user.id)));
       }
       if (operation === 'users' && method === 'GET') {
         permit(actor, 'owner');

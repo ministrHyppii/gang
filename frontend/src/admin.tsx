@@ -12,8 +12,8 @@ import { Arrow, Ranking, Star, Timer, themeStyle, useClock } from './ui.tsx';
 type Profile = NonNullable<Me['profile']>;
 type Data = { categories: Category[]; nominations: Nomination[]; nominees: Nominee[]; members: Member[]; announcements: Announcement[]; pages: Document<Page>[]; theme: Document<Theme> };
 type Collection = 'categories' | 'nominations' | 'nominees' | 'members' | 'announcements';
-type Tab = 'stats' | 'period' | 'site' | 'theme' | 'pages' | 'users' | Collection;
-const labels: Record<Tab, string> = { stats: 'Сводка и голоса', period: 'Сроки и публикация', categories: 'Категории', nominations: 'Номинации', nominees: 'Участники', members: 'Состав номинаций', announcements: 'Объявления', pages: 'Страницы', theme: 'Оформление и тексты', users: 'Пользователи', site: 'Доступ и обновление' };
+type Tab = 'stats' | 'votes' | 'period' | 'site' | 'theme' | 'pages' | 'users' | Collection;
+const labels: Record<Tab, string> = { stats: 'Сводка и голоса', votes: 'Управление голосами', period: 'Сроки и публикация', categories: 'Категории', nominations: 'Номинации', nominees: 'Участники', members: 'Состав номинаций', announcements: 'Объявления', pages: 'Страницы', theme: 'Оформление и тексты', users: 'Пользователи', site: 'Доступ и обновление' };
 const phaseLabels = { pending: 'Ожидание', open: 'Голосование открыто', paused: 'Пауза', ended: 'Завершено' };
 const statusChoices: Choice[] = [['visible', 'Видимый'], ['hidden', 'Скрытый'], ['archived', 'Архив']];
 const periodChoices: Choice[] = [['scheduled', 'По расписанию'], ['paused', 'На паузе'], ['ended', 'Завершить досрочно']];
@@ -70,6 +70,8 @@ export default function Admin({ profile, site, updateSite }: { profile: Profile;
   const [tab, setTab] = useState<Tab>(elevated ? 'stats' : 'announcements');
   const [data, setData] = useState<Data>();
   const [report, setReport] = useState<AdminStats>();
+  const [chartRange, setChartRange] = useState<'24h' | '7d' | '30d'>('24h');
+  const [chartNomination, setChartNomination] = useState('');
   const [notice, setNotice] = useState('');
   const [loading, setLoading] = useState(false);
   const csrf = profile.csrf;
@@ -80,12 +82,12 @@ export default function Admin({ profile, site, updateSite }: { profile: Profile;
   const refreshStats = useCallback(async () => {
     if (!elevated) return;
     setLoading(true);
-    try { setReport(await api<AdminStats>('/api/admin/stats')); }
+    try { setReport(await api<AdminStats>(`/api/admin/stats?range=${chartRange}${chartNomination ? `&nomination=${encodeURIComponent(chartNomination)}` : ''}`)); }
     catch (error) { setNotice(message(error)); }
     finally { setLoading(false); }
-  }, [elevated]);
+  }, [elevated, chartRange, chartNomination]);
   useEffect(() => { void reload(); }, [reload]);
-  useEffect(() => { if (['stats', 'period', 'site'].includes(tab)) void refreshStats(); }, [tab, refreshStats]);
+  useEffect(() => { if (['stats', 'votes', 'period', 'site'].includes(tab)) void refreshStats(); }, [tab, refreshStats]);
   useEffect(() => {
     if (tab !== 'stats' || !report?.site.pollSeconds) return;
     const interval = setInterval(() => { if (document.visibilityState === 'visible') void refreshStats(); }, report.site.pollSeconds * 1000);
@@ -104,7 +106,8 @@ export default function Admin({ profile, site, updateSite }: { profile: Profile;
       {(Object.keys(labels) as Tab[]).filter(key => key === 'users' ? profile.role === 'owner' : elevated || key === 'announcements' || key === 'nominees').map(key => <button key={key} type="button" className={key === tab ? 'chosen' : ''} onClick={() => { setTab(key); setNotice(''); }}>{labels[key]}</button>)}
     </nav>
     {notice && <p className="status-message" role="status">{notice}</p>}
-    {tab === 'stats' && <Dashboard report={report} loading={loading} refresh={refreshStats} />}
+    {tab === 'stats' && <Dashboard report={report} loading={loading} refresh={refreshStats} nominations={data?.nominations ?? []} range={chartRange} setRange={setChartRange} nomination={chartNomination} setNomination={setChartNomination} />}
+    {tab === 'votes' && report && data && <VotesPanel report={report} nominations={data.nominations} csrf={csrf} refresh={refreshStats} notice={setNotice} />}
     {tab === 'period' && report && <PeriodForm key={JSON.stringify(report.period)} report={report} csrf={csrf} save={save} refresh={refreshStats} error={setNotice} />}
     {tab === 'site' && report && <SiteForm key={JSON.stringify(report.site)} report={report} csrf={csrf} save={save} refresh={refreshStats} error={setNotice} />}
     {tab === 'users' && <Users csrf={csrf} notice={setNotice} />}
@@ -119,6 +122,7 @@ function CollectionEditor({ collection, data, csrf, elevated, save, reload, noti
   const [value, setValue] = useState<RecordValue>();
   const [saving, setSaving] = useState(false);
   const rows = data[collection] as unknown as RecordValue[];
+  const deletable = ['nominations', 'nominees', 'members'].includes(collection);
   const display = (row: RecordValue) => collection === 'members'
     ? `${data.nominees.find(item => item.id === row.nomineeId)?.title ?? row.nomineeId} · ${data.nominations.find(item => item.id === row.nominationId)?.title ?? row.nominationId}${row.status !== 'visible' ? ' · ' + (memberStatus.find(([id]) => id === row.status)?.[1] ?? '') : ''}`
     : String(row.title) + (row.status && row.status !== 'visible' ? ' · ' + (statusChoices.find(([id]) => id === row.status)?.[1] ?? '') : '');
@@ -155,12 +159,22 @@ function CollectionEditor({ collection, data, csrf, elevated, save, reload, noti
         current?.id === value.id ? { ...current, ...(key === 'placement' ? { targetId: '' } : {}), [key]: next } : current,
       )} />
       <button className="button primary" disabled={saving}>Сохранить <Arrow /></button>
+      {deletable && elevated && <button className="button danger" type="button" disabled={saving} onClick={async () => {
+        const label = display(value);
+        if (!window.confirm(`Удалить «${label}»? Действие записывается в журнал. ${collection === 'nominations' || collection === 'members' ? 'Голосование должно быть на паузе, а голоса сначала удалены.' : 'Участника можно удалить, только если он не состоит в номинациях.'}`)) return;
+        try {
+          await api(`/api/admin/records/${table(collection)}/${value.id}`, 'DELETE', {}, csrf);
+          setValue(undefined); notice('Запись удалена'); await reload();
+        } catch (error) { notice(message(error)); }
+      }}>Удалить запись</button>}
     </form> : <p className="muted">Выберите запись для редактирования.</p>}
   </section></div>;
 }
 
-function Dashboard({ report, loading, refresh }: { report?: AdminStats; loading: boolean; refresh: () => void }) {
-  const now = useClock(report?.serverNow ?? 0, !!report?.period.endsAt && report.status !== 'ended');
+function Dashboard({ report, loading, refresh, nominations, range, setRange, nomination, setNomination }: { report?: AdminStats; loading: boolean; refresh: () => void; nominations: Nomination[]; range: '24h' | '7d' | '30d'; setRange: (value: '24h' | '7d' | '30d') => void; nomination: string; setNomination: (value: string) => void }) {
+  const pending = report?.status === 'pending';
+  const deadlineValue = pending ? report?.period.startsAt : report?.period.endsAt;
+  const now = useClock(report?.serverNow ?? 0, !!deadlineValue && report?.status !== 'ended');
   if (!report) return <p className="muted">{loading ? 'Загружаем статистику…' : 'Статистика пока недоступна.'}</p>;
   const chartMax = Math.max(1, ...report.activity.map(([, count]) => count));
   const stats = [['Пользователи', report.counts.users], ['Голоса', report.counts.votes], ['Голосовавшие', report.counts.voters], ['Номинации', report.counts.nominations], ['Категории', report.counts.categories]];
@@ -168,8 +182,8 @@ function Dashboard({ report, loading, refresh }: { report?: AdminStats; loading:
     <div className="actions"><button type="button" className="button primary" onClick={refresh} disabled={loading}>{loading ? 'Обновление…' : 'Обновить статистику'}</button><a className="button ghost" href="/api/admin/results.csv">Экспорт CSV <Arrow diagonal /></a></div>
     <div className="metrics">{stats.map(([label, count]) => <div key={label} className="panel"><span className="muted">{label}</span><strong>{count}</strong></div>)}</div>
     <div className="results-grid">
-      <section className="panel"><h2>{phaseLabels[report.status]}</h2><Timer now={now} deadline={report.period.endsAt ? Date.parse(report.period.endsAt) : null} status={report.status} /><p className="muted">API и база данных отвечают. Срез от {date(report.serverNow)}.</p></section>
-      <section className="panel"><h2>Динамика голосования</h2>{report.activity.length ? <div className="chart" role="img" aria-label="Изменения голосов по часовым интервалам">{report.activity.map(([time, count]) => <span key={time} style={{ height: `${count / chartMax * 100}%` }} title={`${date(time)} · ${count}`} />)}</div> : <p className="muted">Событий пока нет.</p>}</section>
+      <section className="panel"><h2>{phaseLabels[report.status]}</h2><Timer now={now} deadline={deadlineValue ? Date.parse(deadlineValue) : null} status={report.status} label={pending ? 'До начала голосования' : undefined} /><p className="muted">API и база данных отвечают. Срез от {date(report.serverNow)}.</p></section>
+      <section className="panel"><h2>Динамика голосования</h2><div className="chart-tools"><select aria-label="Период графика" value={range} onChange={event => setRange(event.target.value as '24h' | '7d' | '30d')}><option value="24h">Последние 24 часа</option><option value="7d">Последние 7 дней</option><option value="30d">Последние 30 дней</option></select><select aria-label="Фильтр по номинации" value={nomination} onChange={event => setNomination(event.target.value)}><option value="">Все номинации</option>{nominations.map(row => <option value={row.id} key={row.id}>{row.title}</option>)}</select></div><ActivityChart points={report.activity} range={range} /></section>
     </div>
     <h2>Результаты по номинациям</h2><Ranking results={report.results} />
     <div className="results-grid"><section className="panel"><h2>Последние действия</h2>
@@ -180,6 +194,43 @@ function Dashboard({ report, loading, refresh }: { report?: AdminStats; loading:
       <ul className="activity">{report.events.map(event => <li key={event.id}><details><summary>{date(event.at)} · {event.scope}</summary><p>Discord ID {event.userId}. Изменение #{event.revision}.</p><p>{event.from.join(', ') || 'Нет'} → {event.to.join(', ') || 'Нет'}</p></details></li>)}</ul>
     </section></div>
   </>;
+}
+
+function ActivityChart({ points, range }: { points: [number, number][]; range: '24h' | '7d' | '30d' }) {
+  if (!points.length || points.every(([, value]) => value === 0)) return <p className="muted chart-empty">Событий за этот период пока нет.</p>;
+  const width = 800, height = 220, left = 42, right = 12, top = 14, bottom = 34;
+  const max = Math.max(1, ...points.map(([, value]) => value));
+  const x = (index: number) => left + index * (width - left - right) / Math.max(1, points.length - 1);
+  const y = (value: number) => top + (max - value) * (height - top - bottom) / max;
+  const path = points.map(([, value], index) => `${index ? 'L' : 'M'} ${x(index)} ${y(value)}`).join(' ');
+  const ticks = Array.from({ length: 5 }, (_, i) => Math.round(max * (4 - i) / 4));
+  const labels = [0, Math.floor((points.length - 1) / 3), Math.floor(2 * (points.length - 1) / 3), points.length - 1];
+  const format = (value: number) => range === '24h'
+    ? new Intl.DateTimeFormat('ru-RU', { hour: '2-digit', minute: '2-digit' }).format(value)
+    : new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'short' }).format(value);
+  return <div className="chart-wrap"><svg className="activity-chart" viewBox={`0 0 ${width} ${height}`} role="img" aria-label="Количество изменений голосов во времени">
+    {ticks.map((tick, i) => { const yy = top + i * (height - top - bottom) / 4; return <g key={`${tick}-${i}`}><line x1={left} y1={yy} x2={width - right} y2={yy} className="chart-grid" /><text x={left - 8} y={yy + 4} textAnchor="end" className="chart-label">{tick}</text></g>; })}
+    <path d={path} className="chart-line" />
+    {points.map(([time, value], index) => <circle key={time} cx={x(index)} cy={y(value)} r={points.length > 30 ? 2 : 3.5} className="chart-point"><title>{format(time)} · {value} событий</title></circle>)}
+    {labels.map(index => <text key={index} x={x(index)} y={height - 8} textAnchor={index === 0 ? 'start' : index === points.length - 1 ? 'end' : 'middle'} className="chart-label">{format(points[index][0])}</text>)}
+  </svg><p className="muted chart-caption">Число изменений голосов по времени · наведите на точку, чтобы увидеть значение</p></div>;
+}
+
+function VotesPanel({ report, nominations, csrf, refresh, notice }: { report: AdminStats; nominations: Nomination[]; csrf: string; refresh: () => void; notice: (value: string) => void }) {
+  const [filter, setFilter] = useState('');
+  const ballots = report.ballots.filter(row => !filter || row.nominationId === filter);
+  return <section className="panel vote-management"><div className="panel-heading"><div><h2>Активные голоса</h2><p className="muted">Удаление доступно только на общей паузе. История изменений останется в журнале.</p></div><button className="button ghost" onClick={refresh}>Обновить</button></div>
+    <label className="form-field">Фильтр по номинации<select value={filter} onChange={event => setFilter(event.target.value)}><option value="">Все номинации</option>{nominations.map(row => <option value={row.id} key={row.id}>{row.title}</option>)}</select></label>
+    {report.status !== 'paused' && <p className="status-message">Чтобы отзывать голоса, сначала откройте «Сроки и публикация» и поставьте общее голосование на паузу.</p>}
+    {!ballots.length ? <p className="muted">Активных голосов по выбранному фильтру нет.</p> : <div className="vote-list">{ballots.map(ballot => <article className="vote-row" key={`${ballot.nominationId}:${ballot.userId}`}>
+      <div><strong>{ballot.userName}</strong><span className="muted"> Discord ID {ballot.userId}</span><p>{nominations.find(item => item.id === ballot.nominationId)?.title ?? ballot.nominationId}</p><p className="muted">Выбрано: {ballot.members.join(', ') || 'нет'} · {date(ballot.at)}</p></div>
+      <button className="button danger" disabled={report.status !== 'paused'} onClick={async () => {
+        if (!window.confirm(`Отозвать голос пользователя ${ballot.userName} в номинации «${nominations.find(item => item.id === ballot.nominationId)?.title ?? ballot.nominationId}»? Количество голосов участников уменьшится. Запись останется в истории.`)) return;
+        try { await api('/api/admin/votes', 'DELETE', { nominationId: ballot.nominationId, userId: ballot.userId }, csrf); notice('Голос отозван, результаты обновлены'); refresh(); }
+        catch (error) { notice(message(error)); }
+      }}>Отозвать голос</button>
+    </article>)}</div>}
+  </section>;
 }
 
 function PeriodForm({ report, csrf, save, refresh, error }: { report: AdminStats; csrf: string; save: Save; refresh: () => void; error: (value: string) => void }) {

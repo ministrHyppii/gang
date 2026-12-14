@@ -84,7 +84,7 @@ export async function saveVote(store: Store, userId: string, nominationId: strin
     const sameChoice = before.length === ballot.memberIds.length && before.every(member => ballot.memberIds.includes(member));
     if (sameChoice && (revision === ballot.revision || revision === ballot.revision + 1)) return { memberIds: before, revision };
     if (revision !== ballot.revision) fail(409, 'Выбор уже изменился. Обновите страницу');
-    if (old && !nomination.canChange) fail(409, 'Изменение голоса запрещено');
+    if (old?.memberIds.length && !nomination.canChange) fail(409, 'Изменение голоса запрещено');
     for (const id of ballot.memberIds) {
       const row = await tx.get<Member>('nomination_members', id);
       if (row?.nominationId !== nominationId || row.status !== 'visible') fail(422, 'Участник недоступен');
@@ -216,19 +216,24 @@ export async function bootstrap(store: Store) {
     for (const role of m.roles.filter(value => value !== 'owner')) await tx.put('roles', { id: role, scope: '' });
   });
 }
-export async function stats(tx: Transaction, now: number) {
+export async function stats(tx: Transaction, now: number, range: '24h' | '7d' | '30d' = '24h', nominationId?: string) {
   const [users, votes, events, auditLog, data, period, site] = await Promise.all([
     tx.list<User>('users'), tx.list<Vote>('votes'), tx.list<VoteEvent>('vote_events'), tx.list<Audit>('audit_logs'),
     catalog(tx), getPeriod(tx), settings(tx),
   ]);
   const snapshot = await finalize(tx, period, now);
   const recent = events.sort((a, b) => b.at - a.at);
-  const buckets = new Map<number, number>();
+  const chartCount = range === '24h' ? 24 : range === '7d' ? 7 : 30;
+  const chartWidth = range === '24h' ? 3600_000 : 24 * 3600_000;
+  const chartEnd = Math.floor(now / chartWidth) * chartWidth;
+  const chartStart = chartEnd - (chartCount - 1) * chartWidth;
+  const buckets = new Map<number, number>(Array.from({ length: chartCount }, (_, index) => [chartStart + index * chartWidth, 0]));
   const userActivity = new Map<string, number>();
-  const hour = 3600_000;
   for (const event of recent) {
-    const start = Math.floor(event.at / hour) * hour;
-    buckets.set(start, (buckets.get(start) ?? 0) + 1);
+    if ((!nominationId || event.scope === nominationId) && event.at >= chartStart && event.at < chartEnd + chartWidth) {
+      const start = Math.floor(event.at / chartWidth) * chartWidth;
+      buckets.set(start, (buckets.get(start) ?? 0) + 1);
+    }
     if (event.revision > 1 && now - event.at < 60_000) userActivity.set(event.userId, (userActivity.get(event.userId) ?? 0) + 1);
   }
   const activeVotes = votes.filter(row => row.memberIds.length);
@@ -236,12 +241,73 @@ export async function stats(tx: Transaction, now: number) {
     counts: { users: users.length, voters: new Set(activeVotes.map(row => row.userId)).size, votes: activeVotes.reduce((sum, row) => sum + row.memberIds.length, 0), nominations: data.nominations.length, categories: data.categories.length },
     audit: auditLog.sort((a, b) => b.at - a.at).slice(0, 40),
     events: recent.slice(0, 150),
-    activity: [...buckets.entries()].sort(([a], [b]) => a - b).slice(-48),
+    activity: [...buckets.entries()].sort(([a], [b]) => a - b),
+    activityRange: range,
+    ballots: activeVotes.sort((a, b) => b.at - a.at).map(vote => ({
+      nominationId: vote.scope, userId: vote.userId,
+      userName: users.find(user => user.id === vote.userId)?.name ?? vote.userId,
+      memberIds: vote.memberIds,
+      members: vote.memberIds.map(id => data.members.find(member => member.id === id)?.nomineeId)
+        .map(id => data.nominees.find(nominee => nominee.id === id)?.title ?? id ?? 'Удалённый участник'),
+      at: vote.at, revision: vote.revision,
+    })),
     suspicious: [...userActivity].filter(([, count]) => count >= 5).map(([userId, count]) => ({ userId, count })),
     results: snapshot?.results ?? await currentResults(tx),
     period, site, serverNow: now, status: phase(period, now), publishedAt: snapshot?.publishedAt ?? null,
     services: { api: 'ok', database: 'ok' },
   };
+}
+
+export async function clearVote(tx: Transaction, nominationId: string, userId: string, actor: string) {
+  const period = await getPeriod(tx);
+  if (period.status !== 'paused') fail(409, 'Для удаления голосов сначала поставьте общее голосование на паузу');
+  if (phase(period, Date.now()) === 'ended' || await tx.get('results', 'main')) fail(409, 'Итоги уже зафиксированы');
+  const id = voteId(userId, nominationId);
+  const vote = required(await tx.get<Vote>('votes', id), 'Активный голос не найден');
+  if (!vote.memberIds.length) fail(404, 'Активный голос не найден');
+  const before = vote.memberIds;
+  for (const memberId of before) {
+    const key = tallyId(nominationId, memberId);
+    const tally = await tx.get<Tally>('tallies', key);
+    const count = (tally?.count ?? 0) - 1;
+    if (count < 0) throw new Error('Invalid tally');
+    await tx.put<Tally>('tallies', { id: key, scope: nominationId, count });
+  }
+  const saved = { ...vote, memberIds: [], at: Date.now(), revision: vote.revision + 1 };
+  await tx.put<Vote>('votes', saved);
+  await tx.put<VoteEvent>('vote_events', { id: `${id}:${saved.revision}`, scope: nominationId, userId, from: before, to: [], at: saved.at, revision: saved.revision });
+  await audit(tx, actor, 'vote.removed', `${nominationId}:${userId}`, vote, saved);
+  return { ok: true };
+}
+
+export async function deleteRecord(tx: Transaction, table: 'nominations' | 'nominees' | 'nomination_members', id: string, actor: string) {
+  const period = await getPeriod(tx);
+  if (period.status !== 'paused') fail(409, 'Поставьте общее голосование на паузу перед удалением');
+  if (phase(period, Date.now()) === 'ended' || await tx.get('results', 'main')) fail(409, 'Итоги зафиксированы, удаление недоступно');
+  const before = required(await tx.get(table, id));
+  if (table === 'nomination_members') {
+    const row = before as Member;
+    const tally = await tx.get<Tally>('tallies', tallyId(row.nominationId, id));
+    if (tally?.count) fail(409, 'Сначала удалите голоса за этого участника');
+    await tx.remove(table, id);
+  } else if (table === 'nominees') {
+    const references = (await tx.list<Member>('nomination_members')).filter(row => row.nomineeId === id);
+    if (references.length) fail(409, 'Сначала удалите участника из всех номинаций');
+    await tx.remove(table, id);
+  } else {
+    const nomination = before as Nomination;
+    const activeVotes = (await tx.list<Vote>('votes', id)).filter(vote => vote.memberIds.length);
+    if (activeVotes.length) fail(409, 'Сначала удалите голоса этой номинации');
+    const memberships = await tx.list<Member>('nomination_members', id);
+    for (const member of memberships) await tx.remove('nomination_members', member.id);
+    for (const vote of await tx.list<Vote>('votes', id)) await tx.remove('votes', vote.id);
+    for (const tally of await tx.list<Tally>('tallies', id)) await tx.remove('tallies', tally.id);
+    await tx.remove(table, id);
+    await audit(tx, actor, 'delete.nominations', id, { nomination, removedMemberships: memberships.length }, undefined);
+    return { ok: true };
+  }
+  await audit(tx, actor, `delete.${table}`, id, before, undefined);
+  return { ok: true };
 }
 
 export function assertSchedule(startsAt: string | null, endsAt: string | null) {
