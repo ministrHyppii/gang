@@ -89,7 +89,7 @@ export function NominationPage({ site, n, me }: { site: PublicSite; n: Nominatio
     }).catch(error => { if (active) setFeedback(message(error)); });
     return () => { active = false; };
   }, [profile?.user.id, n.id]);
-  const enabled = !!profile && !!vote && status === 'open' && (!vote.revision || n.canChange);
+  const enabled = !!profile && !!vote && status === 'open' && (!vote.revision || !vote.memberIds.length || n.canChange);
   const changed = !!vote && (selection.length !== vote.memberIds.length || selection.some(id => !vote.memberIds.includes(id)));
   async function submit() {
     if (!profile || !vote || !enabled) return;
