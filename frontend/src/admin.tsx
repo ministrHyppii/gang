@@ -307,8 +307,9 @@ function Users({ csrf, notice, actorRole }: { csrf: string; notice: (value: stri
 const themeFields: Field[] = [
   { key: 'name', label: 'Название премии' }, { key: 'logo', label: 'Логотип', type: 'image' },
   { key: 'favicon', label: 'Favicon', type: 'image' }, { key: 'banner', label: 'Главный баннер', type: 'image' },
-  { key: 'audioTitle', label: 'Название радио или музыки' }, { key: 'audioUrl', label: 'Прямая HTTPS-ссылка на поток' },
+  { key: 'audioTitle', label: 'Название радио или музыки' }, { key: 'audioUrl', label: 'Музыка или радио в фоне', type: 'audio' },
   { key: 'audioLoop', label: 'Зациклить аудио', type: 'toggle' },
+  { key: 'buttonSoundUrl', label: 'Загрузить MP3 для звука кнопок', type: 'audio' },
   { key: 'buttonSound', label: 'Звук кнопок по умолчанию', choices: [['switch', 'Переключатель'], ['soft', 'Мягкий щелчок'], ['pop', 'Короткий сигнал']] },
   { key: 'background', label: 'Фон сайта', type: 'image' }, { key: 'base', label: 'Цвет фона', type: 'color' },
   { key: 'surface', label: 'Цвет панелей', type: 'color' }, { key: 'foreground', label: 'Цвет текста', type: 'color' },

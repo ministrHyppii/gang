@@ -4,7 +4,7 @@ import { Arrow } from './ui.tsx';
 
 export type RecordValue = { id: string; [key: string]: unknown };
 export type Choice = [value: string, label: string];
-export type Field = { key: string; label: string; type?: 'textarea' | 'number' | 'date' | 'toggle' | 'color' | 'image' | 'links'; choices?: Choice[]; min?: number; max?: number; hint?: string };
+export type Field = { key: string; label: string; type?: 'textarea' | 'number' | 'date' | 'toggle' | 'color' | 'image' | 'audio' | 'links'; choices?: Choice[]; min?: number; max?: number; hint?: string };
 export const newId = () => crypto.randomUUID();
 export function localDate(value: unknown) {
   if (typeof value !== 'string' || !value) return '';
@@ -44,6 +44,14 @@ export async function upload(file: File, csrf: string) {
   });
   return api<{ url: string }>('/api/admin/media', 'POST', { name: file.name.slice(0, 120), content }, csrf);
 }
+async function uploadAudio(file: File, csrf: string) {
+  if (file.type !== 'audio/mpeg' && !file.name.toLowerCase().endsWith('.mp3')) throw new Error('Выберите файл MP3');
+  if (file.size > 2_000_000) throw new Error('MP3 должен быть меньше 2 МБ');
+  const content = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader(); reader.onload = () => resolve(String(reader.result).split(',')[1]); reader.onerror = reject; reader.readAsDataURL(file);
+  });
+  return api<{ url: string }>('/api/admin/media', 'POST', { name: file.name.slice(0, 120), content }, csrf);
+}
 function FileField({ label, value, set, csrf, hint }: { label: string; value: string; set: (value: string) => void; csrf: string; hint?: string }) {
   const [notice, setNotice] = useState('');
   const [loading, setLoading] = useState(false);
@@ -64,12 +72,19 @@ function FileField({ label, value, set, csrf, hint }: { label: string; value: st
     {notice && <small role="status">{notice}</small>}
   </div>;
 }
+function AudioField({ label, value, set, csrf }: { label: string; value: string; set: (value: string) => void; csrf: string }) {
+  const [notice, setNotice] = useState(''); const [loading, setLoading] = useState(false);
+  return <div className="form-field"><label>{label}<input type="text" value={value} onChange={event => set(event.target.value)} placeholder="Загрузите MP3 или вставьте HTTPS-ссылку" /></label>
+    <input aria-label={`Загрузить MP3: ${label}`} type="file" accept="audio/mpeg,.mp3" disabled={loading} onChange={async event => { const file=event.target.files?.[0]; if(!file)return; setLoading(true); setNotice('Загрузка…'); try { set((await uploadAudio(file,csrf)).url); setNotice('MP3 загружен'); } catch(error) { setNotice(message(error)); } finally { setLoading(false); } }} />
+    {value && <audio className="audio-preview" controls preload="none" src={value} />}{notice && <small role="status">{notice}</small>}</div>;
+}
 export function Fields({ fields, value, change, csrf }: { fields: Field[]; value: Record<string, unknown>; change: (key: string, value: unknown) => void; csrf: string }) {
   return <div className="fields">{fields.map(field => {
     const current = value[field.key];
     const str = typeof current === 'string' ? current : '';
     const set = (next: unknown) => change(field.key, next);
     if (field.type === 'image') return <FileField key={field.key} label={field.label} value={str} set={set} csrf={csrf} hint={field.hint} />;
+    if (field.type === 'audio') return <AudioField key={field.key} label={field.label} value={str} set={set} csrf={csrf} />;
     if (field.type === 'links') {
       const links = Array.isArray(current) ? current as { title: string; url: string }[] : [];
       function update(index: number, key: 'title' | 'url', text: string) {

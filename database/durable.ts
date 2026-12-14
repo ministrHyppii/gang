@@ -5,12 +5,20 @@ export function durable(storage: DurableObjectStorage): Store {
   const sql = storage.sql;
   storage.transactionSync(() => {
     sql.exec('CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY)');
-    if (sql.exec('SELECT version FROM schema_migrations WHERE version=1').toArray().length) return;
-    for (const table of tables) {
-      sql.exec(`CREATE TABLE IF NOT EXISTS ${table} (id TEXT PRIMARY KEY NOT NULL, scope TEXT NOT NULL, payload TEXT NOT NULL)`);
-      sql.exec(`CREATE INDEX IF NOT EXISTS ${table}_scope ON ${table}(scope)`);
+    if (!sql.exec('SELECT version FROM schema_migrations WHERE version=1').toArray().length) {
+      for (const table of tables.filter(table => !['suggestions', 'suggestion_messages'].includes(table))) {
+        sql.exec(`CREATE TABLE IF NOT EXISTS ${table} (id TEXT PRIMARY KEY NOT NULL, scope TEXT NOT NULL, payload TEXT NOT NULL)`);
+        sql.exec(`CREATE INDEX IF NOT EXISTS ${table}_scope ON ${table}(scope)`);
+      }
+      sql.exec('INSERT INTO schema_migrations (version) VALUES (1)');
     }
-    sql.exec('INSERT INTO schema_migrations (version) VALUES (1)');
+    if (!sql.exec('SELECT version FROM schema_migrations WHERE version=2').toArray().length) {
+      for (const table of ['suggestions', 'suggestion_messages']) {
+        sql.exec(`CREATE TABLE IF NOT EXISTS ${table} (id TEXT PRIMARY KEY NOT NULL, scope TEXT NOT NULL, payload TEXT NOT NULL)`);
+        sql.exec(`CREATE INDEX IF NOT EXISTS ${table}_scope ON ${table}(scope)`);
+      }
+      sql.exec('INSERT INTO schema_migrations (version) VALUES (2)');
+    }
   });
   const tx: Transaction = {
     async get<T extends Row>(table: Table, id: string) {

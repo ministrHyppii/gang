@@ -25,7 +25,7 @@ export const defaultTheme: Theme = {
   button: { title: 'Смотреть номинации', url: '/nominations' },
   nav: [{ title: 'Главная', url: '/' }, { title: 'Номинации', url: '/nominations' }, { title: 'Правила', url: '/p/rules' }, { title: 'Итоги', url: '/results' }],
   footer: 'Gang Award — премия сообщества ОДРП в Garry’s Mod.', contact: '', socials: [],
-  audioUrl: '', audioTitle: 'Радио Gang Award', audioLoop: false, buttonSound: 'switch',
+  audioUrl: '', audioTitle: 'Радио Gang Award', audioLoop: false, buttonSoundUrl: '', buttonSound: 'switch',
 };
 export const defaultRules: Page = {
   id: 'rules', title: 'Правила премии', blocks: [{
