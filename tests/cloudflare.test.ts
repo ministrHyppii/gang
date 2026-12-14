@@ -69,7 +69,7 @@ test('Cloudflare Worker: Turnstile, Discord, конкурентное голос
     const suggestionResponse = await call('/api/suggestions', 'POST', {
       title: 'Номинация месяца', kind: 'nomination', details: 'Предлагаю добавить номинацию для активных банд.',
     }, auth);
-    assert.equal(suggestionResponse.status, 201, await suggestionResponse.text());
+    assert.equal(suggestionResponse.status, 201, await suggestionResponse.clone().text());
     const suggestion = await suggestionResponse.json() as { id: string; status: string };
     assert.equal(suggestion.status, 'На рассмотрении');
     assert.equal((await call('/api/admin/suggestions')).status, 200);
