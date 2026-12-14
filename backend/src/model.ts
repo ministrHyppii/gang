@@ -45,7 +45,8 @@ export const theme = z.object({
   topics: z.string().max(240).default('БАНДЫ · ОДРП · GARRY’S MOD'),
   button: z.object({ title, url: link }), nav: z.array(z.object({ title, url: link })).max(12),
   footer: text, contact: z.string().max(300), socials: z.array(z.object({ title, url: https })).max(12),
-  audioUrl: z.union([https, z.literal('')]).default(''), audioTitle: z.string().max(120).default('Радио'), audioLoop: z.boolean().default(false),
+  audioUrl: z.union([https, z.string().regex(/^\/api\/media\/[a-z0-9_-]+$/), z.literal('')]).default(''), audioTitle: z.string().max(120).default('Радио'), audioLoop: z.boolean().default(false),
+  buttonSoundUrl: z.union([https, z.string().regex(/^\/api\/media\/[a-z0-9_-]+$/), z.literal('')]).default(''),
   buttonSound: z.enum(['switch', 'soft', 'pop']).default('switch'),
 });
 export const period = z.object({
