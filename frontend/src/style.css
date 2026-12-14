@@ -219,6 +219,16 @@ input[type=color]{height:38px}
   .panel-heading{align-items:stretch;flex-direction:column}
   .footer-inner{flex-wrap:wrap;gap:10px;justify-content:flex-start}
 }
+/* Keep the brand, navigation, and account controls aligned in one row. */
+.header-inner{display:flex;justify-content:space-between}
+.nav{margin-inline:auto}
+.header-actions{display:flex;align-items:center;justify-self:auto;gap:10px;min-width:0;flex:none}
+.settings-link{width:38px;height:38px;display:grid;place-items:center;border:1px solid var(--line);border-radius:7px;color:var(--text);flex:none}
+.settings-link:hover{border-color:var(--accent);color:var(--accent)}
+.audio-preview{display:block;width:min(380px,100%);height:34px;margin-top:8px}
+.settings-panel{max-width:620px}
+.settings-panel .form-field{margin:12px 0}
+@media (max-width:760px){.header-inner{display:grid;grid-template-columns:minmax(0,1fr) auto auto}.nav{margin-inline:0}.header-actions{gap:6px}.suggestions-link{display:none}}
 @media (max-width:450px){
   .fields,.member-grid,.link-grid{grid-template-columns:1fr}
   .hero-inner{min-height:510px}
@@ -241,12 +251,12 @@ input[type=color]{height:38px}
   .home-content .section-lead .button{white-space:nowrap;max-width:none;gap:6px}
 }
 
-.header-inner{grid-template-columns:minmax(140px,1fr) minmax(0,auto) minmax(160px,1fr)}
+.header-inner{display:flex;justify-content:space-between}
 .nav{min-width:0;overflow-x:auto;scrollbar-width:none}
 .brand{max-width:100%}
 .brand > span:nth-child(2){overflow:hidden;text-overflow:ellipsis}
 @media (max-width:760px){
-  .header-inner{grid-template-columns:minmax(0,1fr) auto auto}
+  .header-inner{display:grid;grid-template-columns:minmax(0,1fr) auto auto}
   .nav{flex-wrap:wrap;overflow:visible}
 }
 

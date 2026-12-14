@@ -103,18 +103,26 @@ function SuggestionsPage({ me }: { me?: Me }) {
 function SiteAudio({ theme }: { theme?: PublicSite['theme'] }) {
   const [enabled, setEnabled] = useState(() => localStorage.getItem('gang-sounds-enabled') === 'true');
   const [volume, setVolume] = useState(() => Number(localStorage.getItem('gang-sounds-volume') ?? 0.35));
+  const [userStyle, setUserStyle] = useState(() => localStorage.getItem('gang-sounds-style') ?? 'default');
+  useEffect(() => {
+    const sync = () => { setEnabled(localStorage.getItem('gang-sounds-enabled') === 'true'); setVolume(Number(localStorage.getItem('gang-sounds-volume') ?? .35)); setUserStyle(localStorage.getItem('gang-sounds-style') ?? 'default'); };
+    window.addEventListener('gang-settings-updated', sync);
+    return () => window.removeEventListener('gang-settings-updated', sync);
+  }, []);
   useEffect(() => {
     const play = async (event: MouseEvent) => {
       const target = event.target as Element | null;
       if (!enabled || !target?.closest('button, .button')) return;
+      const style = userStyle === 'default' ? theme?.buttonSound ?? 'switch' : userStyle;
+      if (theme?.buttonSoundUrl) { const audio = new Audio(theme.buttonSoundUrl); audio.volume = volume; void audio.play(); return; }
       const AudioContextType = window.AudioContext;
       if (!AudioContextType) return;
       const context = new AudioContextType();
       if (context.state === 'suspended') await context.resume();
       const oscillator = context.createOscillator();
       const gain = context.createGain();
-      const frequency = theme?.buttonSound === 'soft' ? 520 : theme?.buttonSound === 'pop' ? 760 : 420;
-      oscillator.type = theme?.buttonSound === 'switch' ? 'square' : 'sine';
+      const frequency = style === 'soft' ? 520 : style === 'pop' ? 760 : 420;
+      oscillator.type = style === 'switch' ? 'square' : 'sine';
       oscillator.frequency.setValueAtTime(frequency, context.currentTime);
       oscillator.frequency.exponentialRampToValueAtTime(frequency * 0.72, context.currentTime + 0.045);
       gain.gain.setValueAtTime(Math.max(.01, volume * .07), context.currentTime);
@@ -124,12 +132,20 @@ function SiteAudio({ theme }: { theme?: PublicSite['theme'] }) {
     };
     document.addEventListener('click', play);
     return () => document.removeEventListener('click', play);
-  }, [enabled, volume, theme?.buttonSound]);
+  }, [enabled, volume, theme?.buttonSound, theme?.buttonSoundUrl, userStyle]);
   return <div className="site-audio wrap">
     {theme?.audioUrl && <div className="radio-player"><span><Star /> {theme.audioTitle || 'Радио'}</span><audio controls preload="none" loop={theme.audioLoop} src={theme.audioUrl}>Ваш браузер не поддерживает аудио.</audio></div>}
-    <div className="sound-settings"><label><input type="checkbox" checked={enabled} onChange={event => { setEnabled(event.target.checked); localStorage.setItem('gang-sounds-enabled', String(event.target.checked)); }} /> Звуки кнопок</label><label>Громкость <input type="range" min="0" max="1" step="0.05" value={volume} onChange={event => { setVolume(Number(event.target.value)); localStorage.setItem('gang-sounds-volume', event.target.value); }} /></label></div>
   </div>;
 }
+
+function SettingsPage() {
+  const [enabled,setEnabled]=useState(()=>localStorage.getItem('gang-sounds-enabled')==='true');
+  const [volume,setVolume]=useState(()=>Number(localStorage.getItem('gang-sounds-volume')??.35));
+  const [style,setStyle]=useState(()=>localStorage.getItem('gang-sounds-style')??'default');
+  const update=()=>window.dispatchEvent(new Event('gang-settings-updated'));
+  return <main className="wrap page"><div className="eyebrow"><SettingsIcon /> Настройки пользователя</div><h1>Звуки</h1><section className="panel settings-panel"><label className="form-field toggle"><input type="checkbox" checked={enabled} onChange={e=>{setEnabled(e.target.checked);localStorage.setItem('gang-sounds-enabled',String(e.target.checked));update();}} /> Включить звуки кнопок</label><label className="form-field">Звук<select value={style} onChange={e=>{setStyle(e.target.value);localStorage.setItem('gang-sounds-style',e.target.value);update();}}><option value="default">Как выбрал администратор</option><option value="switch">Переключатель</option><option value="soft">Мягкий щелчок</option><option value="pop">Короткий сигнал</option></select></label><label className="form-field">Громкость <input type="range" min="0" max="1" step=".05" value={volume} onChange={e=>{setVolume(Number(e.target.value));localStorage.setItem('gang-sounds-volume',e.target.value);update();}} /></label><p className="muted">Настройки сохраняются в этом браузере. Звук выключен по умолчанию.</p></section></main>;
+}
+function SettingsIcon() { return <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19 13.5v-3l-2-.7a6 6 0 0 0-.6-1.4l.9-1.9-2.1-2.1-1.9.9a6 6 0 0 0-1.5-.6L11 2.7H8l-.7 2a6 6 0 0 0-1.4.6L4 4.4 1.9 6.5l.9 1.9a6 6 0 0 0-.6 1.5l-2 .6v3l2 .7a6 6 0 0 0 .6 1.4l-.9 1.9L4 19.6l1.9-.9a6 6 0 0 0 1.5.6l.6 2h3l.7-2a6 6 0 0 0 1.4-.6l1.9.9 2.1-2.1-.9-1.9a6 6 0 0 0 .6-1.5z" transform="translate(1 1) scale(.92)"/></svg>; }
 
 function App() {
   const [url, setUrl] = useState(location.pathname + location.search + location.hash);
@@ -194,14 +210,15 @@ function App() {
       <a className="brand" href="/" aria-label={theme?.name ?? 'Gang Award'}>{theme?.logo ? <img src={theme.logo} alt={theme.name} /> : <><Star /><span>{theme?.name ?? 'Gang Award'}</span></>}</a>
       <button type="button" className="menu-toggle button ghost" aria-expanded={menu} onClick={() => setMenu(!menu)}>Меню</button>
       <nav className={menu ? 'nav opened' : 'nav'} aria-label="Основное меню">{nav.map(link => <a key={link.url + link.title} className={path === link.url || link.url === '/nominations' && path.startsWith('/nominations/') ? 'active' : ''} href={safeUrl(link.url)}>{link.title}</a>)}</nav>
-      {me?.profile && <a className="suggestions-link" href="/suggestions">Предложения</a>}
-      <a className="button discord header-login" href={me?.profile ? '/profile' : path === '/login' ? '/login' : `/login?from=${path}`}><Discord /><span className="header-full">{me?.profile ? me.profile.user.name : 'Войти через Discord'}</span><span className="header-short">{me?.profile ? 'Профиль' : 'Войти'}</span></a>
+      <div className="header-actions">{me?.profile && <a className="suggestions-link" href="/suggestions">Предложения</a>}{me?.profile && <a className="settings-link" href="/settings" aria-label="Настройки" title="Настройки"><SettingsIcon /></a>}
+        <a className="button discord header-login" href={me?.profile ? '/profile' : path === '/login' ? '/login' : `/login?from=${path}`}><Discord /><span className="header-full">{me?.profile ? me.profile.user.name : 'Войти через Discord'}</span><span className="header-short">{me?.profile ? 'Профиль' : 'Войти'}</span></a></div>
     </div></header>
     {generalNotes.length > 0 && <div className="wrap"><Notes notes={generalNotes} /></div>}
     {isAdmin ? editor && me?.profile ? <Suspense fallback={<main className="wrap page">Загрузка панели…</main>}><Admin profile={me.profile} site={site} updateSite={updateSite} /></Suspense>
       : <main className="wrap page"><h1>Управление</h1><p>{authError || (!me ? 'Проверяем доступ…' : me.profile ? 'Для этого раздела нужны права модератора или администратора.' : 'Войдите через Discord для доступа к панели.')}</p>{me && !me.profile && <a className="button discord" href="/login?from=/admin"><Discord /> Войти через Discord</a>}</main>
       : path === '/login' ? <Login key={url} me={me} />
       : path === '/profile' ? <Profile me={me} refresh={() => setReload(value => value + 1)} />
+      : path === '/settings' ? <SettingsPage />
       : path === '/suggestions' ? <SuggestionsPage me={me} />
       : siteError ? <main className="wrap page"><h1>Сайт временно недоступен</h1><p>{siteError}</p><button className="button ghost" onClick={updateSite}>Повторить</button></main>
       : !site ? <main className="wrap page"><p className="muted">Загружаем премию…</p></main>

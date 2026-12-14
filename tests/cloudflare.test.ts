@@ -66,6 +66,20 @@ test('Cloudflare Worker: Turnstile, Discord, конкурентное голос
     const profile = (await (await call('/api/me', 'GET', undefined, { cookie })).json() as Me).profile;
     assert.equal(profile?.role, 'owner');
     const auth = { cookie, 'x-csrf-token': profile!.csrf };
+    const suggestionResponse = await call('/api/suggestions', 'POST', {
+      title: 'Номинация месяца', kind: 'nomination', details: 'Предлагаю добавить номинацию для активных банд.',
+    }, auth);
+    assert.equal(suggestionResponse.status, 201, await suggestionResponse.text());
+    const suggestion = await suggestionResponse.json() as { id: string; status: string };
+    assert.equal(suggestion.status, 'На рассмотрении');
+    assert.equal((await call('/api/admin/suggestions')).status, 200);
+    assert.equal((await call(`/api/admin/suggestions/${suggestion.id}`, 'PATCH', { status: 'Принято', closed: false }, auth)).status, 200);
+    assert.equal((await call(`/api/suggestions/${suggestion.id}/messages`, 'POST', { body: 'Спасибо за ответ.' }, auth)).status, 201);
+    const suggestionMessages = await (await call(`/api/suggestions/${suggestion.id}/messages`, 'GET', undefined, auth)).json() as { body: string }[];
+    assert.equal(suggestionMessages.length, 2);
+    assert.equal(suggestionMessages[1].body, 'Спасибо за ответ.');
+    assert.equal((await call(`/api/admin/suggestions/${suggestion.id}`, 'PATCH', { status: 'Завершено', closed: true }, auth)).status, 200);
+    assert.equal((await call(`/api/suggestions/${suggestion.id}/messages`, 'POST', { body: 'Повторное сообщение.' }, auth)).status, 409);
     for (const id of ['one', 'two']) {
       assert.equal((await call('/api/admin/records/nominees', 'PUT', {
         value: { id, title: id, description: '', image: '', video: '', socials: [] },

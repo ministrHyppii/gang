@@ -36,7 +36,7 @@ export async function body(request: Request, max = 500_000): Promise<unknown> {
   try { return JSON.parse(Buffer.concat(chunks).toString('utf8')); }
   catch { return fail(400, 'Некорректный JSON'); }
 }
-const mediaInput = z.object({ name: z.string().min(1).max(120), content: z.string().max(390_000).regex(/^[A-Za-z0-9+/]+={0,2}$/) });
+const mediaInput = z.object({ name: z.string().min(1).max(120), content: z.string().max(2_750_000).regex(/^[A-Za-z0-9+/]+={0,2}$/) });
 type Media = Row & { name: string; content: string; mime: string };
 const documentChange = z.object({ value: z.unknown(), revision: z.number().int().nonnegative(), action: z.enum(['draft', 'publish']) });
 const definition = z.object({ value: z.unknown(), confirmed: z.boolean().default(false) });
@@ -184,15 +184,17 @@ export function makeApi(store: Store, cfg: Config, external = fetch) {
       }
       if (operation === 'media' && method === 'POST') {
         await rate(store, actor.user.id, 'media', 15, 60);
-        const input = mediaInput.parse(await body(request));
+        const input = mediaInput.parse(await body(request, 2_900_000));
         const data = Buffer.from(input.content, 'base64');
-        if (data.length < 20 || data.toString('ascii', 0, 4) !== 'RIFF' || data.readUInt32LE(4) !== data.length - 8 ||
-          data.toString('ascii', 8, 12) !== 'WEBP' || !['VP8X', 'VP8L', 'VP8 '].includes(data.toString('ascii', 12, 16))) {
-          fail(422, 'Загрузите изображение WebP до 285 КБ');
-        }
+        const isWebp = data.length >= 20 && data.toString('ascii', 0, 4) === 'RIFF' && data.readUInt32LE(4) === data.length - 8 &&
+          data.toString('ascii', 8, 12) === 'WEBP' && ['VP8X', 'VP8L', 'VP8 '].includes(data.toString('ascii', 12, 16)) && data.length <= 285_000;
+        const hasId3 = data.length > 4 && data.toString('ascii', 0, 3) === 'ID3';
+        const hasMpegFrame = data.length > 2 && data[0] === 0xff && (data[1] & 0xe0) === 0xe0;
+        const isMp3 = data.length >= 1000 && data.length <= 2_000_000 && (hasId3 || hasMpegFrame);
+        if (!isWebp && !isMp3) fail(422, 'Загрузите WebP до 285 КБ или MP3 до 2 МБ');
         const id = randomUUID();
         await store.run(async tx => {
-          await tx.put<Media>('media', { id, scope: '', name: input.name, content: input.content, mime: 'image/webp' });
+          await tx.put<Media>('media', { id, scope: '', name: input.name, content: input.content, mime: isMp3 ? 'audio/mpeg' : 'image/webp' });
           await audit(tx, actor.user.id, 'media.upload', id);
         });
         return json({ url: `/api/media/${id}` });
