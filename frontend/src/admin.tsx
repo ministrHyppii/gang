@@ -67,6 +67,7 @@ function blank(collection: Collection, data: Data): RecordValue {
 
 export default function Admin({ profile, site, updateSite }: { profile: Profile; site?: PublicSite; updateSite: () => void }) {
   const elevated = profile.role !== 'moderator';
+  const rank = ({ user: 0, moderator: 1, admin1: 1, admin2: 2, admin: 3, admin3: 3, admin4: 4, admin5: 5, owner: 6 } as Record<string, number>)[profile.role] ?? 0;
   const [tab, setTab] = useState<Tab>(elevated ? 'stats' : 'announcements');
   const [data, setData] = useState<Data>();
   const [report, setReport] = useState<AdminStats>();
@@ -103,7 +104,7 @@ export default function Admin({ profile, site, updateSite }: { profile: Profile;
   return <main className="wrap page admin">
     <div className="eyebrow"><Star /> {profile.role === 'owner' ? 'Владелец' : profile.role === 'moderator' ? 'Модератор · ранг 1' : `Администратор · ранг ${profile.role === 'admin' ? 3 : Number(profile.role.replace('admin', ''))}`}</div><h1>Управление премией</h1>
     <nav className="admin-tabs" aria-label="Разделы управления">
-      {(Object.keys(labels) as Tab[]).filter(key => key === 'users' ? profile.role === 'owner' : elevated || key === 'announcements' || key === 'nominees').map(key => <button key={key} type="button" className={key === tab ? 'chosen' : ''} onClick={() => { setTab(key); setNotice(''); }}>{labels[key]}</button>)}
+      {(Object.keys(labels) as Tab[]).filter(key => key === 'users' ? rank >= 5 : ['stats', 'votes', 'period'].includes(key) ? rank >= 3 : ['site', 'theme', 'pages'].includes(key) ? rank >= 4 : ['categories', 'nominations', 'members'].includes(key) ? rank >= 2 : elevated || key === 'announcements' || key === 'nominees').map(key => <button key={key} type="button" className={key === tab ? 'chosen' : ''} onClick={() => { setTab(key); setNotice(''); }}>{labels[key]}</button>)}
     </nav>
     {notice && <p className="status-message" role="status">{notice}</p>}
     {tab === 'stats' && <Dashboard report={report} loading={loading} refresh={refreshStats} nominations={data?.nominations ?? []} range={chartRange} setRange={setChartRange} nomination={chartNomination} setNomination={setChartNomination} />}
@@ -111,7 +112,7 @@ export default function Admin({ profile, site, updateSite }: { profile: Profile;
     {tab === 'suggestions' && <SuggestionsAdmin csrf={csrf} notice={setNotice} />}
     {tab === 'period' && report && <PeriodForm key={JSON.stringify(report.period)} report={report} csrf={csrf} save={save} refresh={refreshStats} error={setNotice} />}
     {tab === 'site' && report && <SiteForm key={JSON.stringify(report.site)} report={report} csrf={csrf} save={save} refresh={refreshStats} error={setNotice} />}
-    {tab === 'users' && <Users csrf={csrf} notice={setNotice} />}
+    {tab === 'users' && <Users csrf={csrf} notice={setNotice} actorRole={profile.role} />}
     {collection && data && <CollectionEditor key={collection} collection={collection} data={data} csrf={csrf} elevated={elevated} save={save} reload={reload} notice={setNotice} />}
     {tab === 'theme' && data && <DocumentEditor kind="theme" data={data} site={site} csrf={csrf} save={save} reload={reload} notice={setNotice} />}
     {tab === 'pages' && data && <DocumentEditor kind="page" data={data} site={site} csrf={csrf} save={save} reload={reload} notice={setNotice} />}
@@ -283,7 +284,7 @@ function SiteForm({ report, csrf, save, refresh, error }: { report: AdminStats; 
     <button className="button primary">Сохранить параметры</button>
   </form>;
 }
-function Users({ csrf, notice }: { csrf: string; notice: (value: string) => void }) {
+function Users({ csrf, notice, actorRole }: { csrf: string; notice: (value: string) => void; actorRole: Profile['role'] }) {
   type UserRow = { user: { id: string; name: string }; role: string };
   const [users, setUsers] = useState<UserRow[]>([]);
   useEffect(() => { api<UserRow[]>('/api/admin/users').then(setUsers).catch(cause => notice(message(cause))); }, [notice]);
@@ -298,7 +299,7 @@ function Users({ csrf, notice }: { csrf: string; notice: (value: string) => void
           setUsers(users.map(item => item.user.id === row.user.id ? { ...item, role } : item));
           notice('Роль сохранена');
         } catch (error) { notice(message(error)); }
-      }}>{Object.entries(names).filter(([role]) => role !== 'owner' || row.role === 'owner').map(([role, name]) => <option value={role} key={role}>{name}</option>)}</select>
+      }}>{Object.entries(names).filter(([role]) => role !== 'owner' || row.role === 'owner').filter(([role]) => actorRole === 'owner' || (role !== 'admin5' && role !== 'admin4' && role !== 'admin3' && role !== 'admin' && role !== 'owner')).map(([role, name]) => <option value={role} key={role}>{name}</option>)}</select>
     </div>)}
   </section>;
 }

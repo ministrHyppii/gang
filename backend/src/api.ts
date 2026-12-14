@@ -104,16 +104,18 @@ export function makeApi(store: Store, cfg: Config, external = fetch) {
         return json(await store.run(tx => deleteRecord(tx, deleteMatch[1] as 'nominations' | 'nominees' | 'nomination_members', deleteMatch[2], actor.user.id)));
       }
       if (operation === 'users' && method === 'GET') {
-        permit(actor, 'owner');
+        permit(actor, 'admin5');
         return json(await store.run(async tx => {
           const assigned = new Map((await tx.list<Row & { role: m.Role }>('user_roles')).map(row => [row.id, row.role]));
           return (await tx.list<m.User>('users')).map(user => ({ user, role: user.id === cfg.ownerId ? 'owner' : assigned.get(user.id) ?? 'user' }));
         }));
       }
       if (operation === 'role' && method === 'PUT') {
-        permit(actor, 'owner');
+        permit(actor, 'admin5');
         const input = z.object({ id: z.string().regex(/^\d{16,22}$/), role: z.enum(m.roles.filter(role => role !== 'owner') as [Exclude<m.Role, 'owner'>, ...Exclude<m.Role, 'owner'>[]]) }).parse(await body(request));
         if (input.id === cfg.ownerId) fail(422, 'Владелец задаётся конфигурацией');
+        const roleLevel: Record<m.Role, number> = { user: 0, moderator: 1, admin1: 1, admin2: 2, admin: 3, admin3: 3, admin4: 4, admin5: 5, owner: 6 };
+        if (actor.role !== 'owner' && roleLevel[input.role] >= roleLevel[actor.role]) fail(403, 'Можно назначить только ранг ниже своего');
         return json(await store.run(async tx => {
           required(await tx.get('users', input.id));
           const old = await tx.get('user_roles', input.id);
@@ -171,7 +173,7 @@ export function makeApi(store: Store, cfg: Config, external = fetch) {
         }));
       }
       if (operation === 'site' && method === 'PUT') {
-        permit(actor, 'admin');
+        permit(actor, 'admin4');
         const input = siteInput.parse(await body(request));
         return json(await store.run(async tx => {
           const old = await settings(tx);
@@ -196,7 +198,7 @@ export function makeApi(store: Store, cfg: Config, external = fetch) {
         return json({ url: `/api/media/${id}` });
       }
       if (['theme', 'page'].includes(operation) && method === 'PUT') {
-        permit(actor, 'admin');
+        permit(actor, 'admin4');
         const input = documentChange.parse(await body(request));
         return json(await store.run(tx => editDocument(tx, operation === 'theme' ? 'theme' : 'page', input, actor.user.id)));
       }
