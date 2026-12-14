@@ -48,6 +48,21 @@ export const theme = z.object({
   audioUrl: z.union([https, z.string().regex(/^\/api\/media\/[a-z0-9_-]+$/), z.literal('')]).default(''), audioTitle: z.string().max(120).default('Радио'), audioLoop: z.boolean().default(false),
   buttonSoundUrl: z.union([https, z.string().regex(/^\/api\/media\/[a-z0-9_-]+$/), z.literal('')]).default(''),
   buttonSound: z.enum(['switch', 'soft', 'pop']).default('switch'),
+  featureEnabled: z.boolean().default(false), featureType: z.enum(['gif', 'video', 'stream']).default('gif'),
+  featureTitle: z.string().max(120).default(''),
+  featureUrl: z.union([https, z.string().regex(/^\/api\/media\/[a-z0-9_-]+$/), z.literal('')]).default(''),
+  featurePoster: media.default(''), featureStartsAt: time.default(null), featureEndsAt: time.default(null),
+  featureLoop: z.boolean().default(true),
+}).superRefine((value, ctx) => {
+  if (value.featureStartsAt && value.featureEndsAt && Date.parse(value.featureEndsAt) <= Date.parse(value.featureStartsAt)) {
+    ctx.addIssue({ code: 'custom', path: ['featureEndsAt'], message: 'Окончание должно быть позже начала' });
+  }
+  if (value.featureType === 'stream' && value.featureUrl) {
+    let host = '';
+    try { host = new URL(value.featureUrl).hostname.toLowerCase(); } catch { /* Relative URLs cannot be embedded streams. */ }
+    const hosts = ['youtube.com', 'www.youtube.com', 'www.youtube-nocookie.com', 'rutube.ru', 'www.rutube.ru', 'vk.com', 'vkvideo.ru', 'www.vkvideo.ru'];
+    if (!hosts.includes(host)) ctx.addIssue({ code: 'custom', path: ['featureUrl'], message: 'Для эфира используйте ссылку встраивания YouTube, Rutube или VK' });
+  }
 });
 export const period = z.object({
   id: z.literal('main'), startsAt: time, endsAt: time,

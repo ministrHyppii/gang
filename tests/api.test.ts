@@ -4,6 +4,7 @@ import { sqlite } from '../database/sqlite.ts';
 import { config, digest } from '../backend/src/auth.ts';
 import type { Session } from '../backend/src/auth.ts';
 import type { Result, User } from '../backend/src/model.ts';
+import { theme } from '../backend/src/model.ts';
 import { makeApi } from '../backend/src/api.ts';
 import { bootstrap, defaultTheme } from '../backend/src/service.ts';
 
@@ -250,4 +251,28 @@ test('обновление поставляемых надписей сохра�
     assert.equal(theme?.draft.accent, '#aabbcc');
     assert.equal((await tx.get<import('../backend/src/model.ts').Nomination>('nominations', 'streamer'))?.title, 'Лучшая банда');
   });
+});
+
+test('предложка принимает 10 заявок в час и возвращает понятный ответ при превышении лимита', async () => {
+  const { call } = await setup();
+  for (let index = 0; index < 10; index++) {
+    const response = await call('/api/suggestions', 'POST', {
+      title: `Предложение ${index}`, kind: 'other', details: 'Подробное описание предложения для проверки лимита.',
+    }, user);
+    assert.equal(response.status, 201);
+  }
+  const limited = await call('/api/suggestions', 'POST', {
+    title: 'Ещё предложение', kind: 'other', details: 'Подробное описание одиннадцатого предложения.',
+  }, user);
+  assert.equal(limited.status, 429);
+  assert.match((await limited.json()).error, /10 предложений в час/);
+});
+
+test('расписание медиа принимает прямые видео и проверяет окно и домены эфира', () => {
+  const start = new Date(Date.now() + 60_000).toISOString();
+  const end = new Date(Date.now() + 3_600_000).toISOString();
+  assert.equal(theme.safeParse({ ...defaultTheme, featureEnabled: true, featureType: 'video', featureUrl: 'https://cdn.example/video.mp4', featureStartsAt: start, featureEndsAt: end }).success, true);
+  assert.equal(theme.safeParse({ ...defaultTheme, featureEnabled: true, featureType: 'stream', featureUrl: 'https://www.youtube.com/embed/abc', featureStartsAt: start, featureEndsAt: end }).success, true);
+  assert.equal(theme.safeParse({ ...defaultTheme, featureEnabled: true, featureType: 'stream', featureUrl: 'https://untrusted.example/embed/abc' }).success, false);
+  assert.equal(theme.safeParse({ ...defaultTheme, featureStartsAt: end, featureEndsAt: start }).success, false);
 });

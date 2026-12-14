@@ -76,7 +76,9 @@ function AudioField({ label, value, set, csrf }: { label: string; value: string;
   const [notice, setNotice] = useState(''); const [loading, setLoading] = useState(false);
   return <div className="form-field"><label>{label}<input type="text" value={value} onChange={event => set(event.target.value)} placeholder="Загрузите MP3 или вставьте HTTPS-ссылку" /></label>
     <input aria-label={`Загрузить MP3: ${label}`} type="file" accept="audio/mpeg,.mp3" disabled={loading} onChange={async event => { const file=event.target.files?.[0]; if(!file)return; setLoading(true); setNotice('Загрузка…'); try { set((await uploadAudio(file,csrf)).url); setNotice('MP3 загружен'); } catch(error) { setNotice(message(error)); } finally { setLoading(false); } }} />
-    {value && <audio className="audio-preview" controls preload="none" src={value} />}{notice && <small role="status">{notice}</small>}</div>;
+    {value && <audio className="audio-preview" controls preload="none" src={value} />}
+    {value && <button className="button ghost audio-clear" type="button" onClick={() => { set(''); setNotice('Аудио убрано из настройки. Опубликуйте оформление, чтобы убрать его с сайта.'); }}>Удалить аудио</button>}
+    {notice && <small role="status">{notice}</small>}</div>;
 }
 export function Fields({ fields, value, change, csrf }: { fields: Field[]; value: Record<string, unknown>; change: (key: string, value: unknown) => void; csrf: string }) {
   return <div className="fields">{fields.map(field => {
@@ -107,6 +109,7 @@ export function Fields({ fields, value, change, csrf }: { fields: Field[]; value
         : field.type === 'date' ? <input type="datetime-local" value={localDate(current)} onChange={event => set(event.target.value ? new Date(event.target.value).toISOString() : null)} />
         : field.type === 'number' ? <input type="number" min={field.min} max={field.max} value={typeof current === 'number' ? current : 0} onChange={event => set(Number(event.target.value))} />
         : <input type={field.type === 'color' ? 'color' : 'text'} value={str} onChange={event => set(event.target.value)} />}
+      {field.hint && <small>{field.hint}</small>}
     </label>;
   })}</div>;
 }

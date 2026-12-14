@@ -38,6 +38,7 @@ export function Categories({ site, limit }: { site: PublicSite; limit?: number }
 export function Home({ site }: { site: PublicSite }) {
   return <>
     <Hero theme={site.theme} site={site} />
+    <ScheduledFeature theme={site.theme} serverNow={site.serverNow} />
     {site.theme.topics && <div className="award-band" aria-hidden="true"><div>{Array.from({ length: 5 }, (_, i) => <span key={i}>{site.theme.topics.split('·').map((topic, j) => <span key={j}>{topic.trim()} <Star /></span>)}</span>)}</div></div>}
     <div className="wrap home-content">
       <Notes notes={site.announcements.filter(n => n.placement === 'global')} />
@@ -48,6 +49,26 @@ export function Home({ site }: { site: PublicSite }) {
       <Blocks page={site.pages.find(item => item.id === 'home')} site={site} />
     </div>
   </>;
+}
+
+function ScheduledFeature({ theme, serverNow }: { theme: Theme; serverNow: number }) {
+  const end = theme.featureEndsAt ? Date.parse(theme.featureEndsAt) : null;
+  const now = useClock(serverNow, theme.featureEnabled);
+  const startsAt = theme.featureStartsAt ? Date.parse(theme.featureStartsAt) : null;
+  if (!theme.featureEnabled || !theme.featureUrl || (startsAt !== null && now < startsAt) || (end !== null && now >= end)) return null;
+  const src = safeUrl(theme.featureUrl);
+  if (!src) return null;
+  let streamUrl = src;
+  if (theme.featureType === 'stream') {
+    try { const url = new URL(src); url.searchParams.set('autoplay', '1'); url.searchParams.set('mute', '1'); streamUrl = url.href; }
+    catch { return null; }
+  }
+  return <section className="wrap scheduled-feature" aria-label={theme.featureTitle || 'Эфир на главной'}>
+    {theme.featureTitle && <h2>{theme.featureTitle}</h2>}
+    {theme.featureType === 'gif' ? <img src={src} alt={theme.featureTitle} loading="eager" />
+      : theme.featureType === 'video' ? <video src={src} poster={safeUrl(theme.featurePoster)} autoPlay muted controls playsInline loop={theme.featureLoop} />
+        : <iframe src={streamUrl} title={theme.featureTitle || 'Эфир'} loading="eager" allow="autoplay; encrypted-media; picture-in-picture; web-share" allowFullScreen sandbox="allow-scripts allow-same-origin allow-presentation" />}
+  </section>;
 }
 
 export function Nominations({ site }: { site: PublicSite }) {

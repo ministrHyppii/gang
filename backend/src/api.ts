@@ -229,7 +229,7 @@ export function makeApi(store: Store, cfg: Config, external = fetch) {
     if (path === '/api/suggestions' && method === 'POST') {
       const actor = permit(await store.run(tx => identity(tx, request, cfg)), 'user');
       csrf(request, actor);
-      await rate(store, actor.user.id, 'suggestions', 5, 3600);
+      await rate(store, actor.user.id, 'suggestions-v2', 10, 3600, 'Достигнут лимит: не более 10 предложений в час. Попробуйте позже.');
       const input = z.object({ title: z.string().trim().min(3).max(120), kind: z.enum(['nomination', 'participant', 'other']), details: z.string().trim().min(10).max(4000) }).parse(await body(request));
       return json(await store.run(tx => createSuggestion(tx, { id: randomUUID(), userId: actor.user.id, ...input })), {}, 201);
     }
@@ -238,6 +238,7 @@ export function makeApi(store: Store, cfg: Config, external = fetch) {
       const actor = permit(await store.run(tx => identity(tx, request, cfg)), 'user');
       if (method === 'POST') csrf(request, actor);
       if (method === 'POST') {
+        await rate(store, actor.user.id, 'suggestion-messages', 20, 600);
         const input = z.object({ body: z.string().trim().min(1).max(3000) }).parse(await body(request));
         return json(await store.run(tx => postSuggestionMessage(tx, suggestionChat[1], actor.user.id, actor.role, input.body)), {}, 201);
       }
