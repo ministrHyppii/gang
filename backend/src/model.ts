@@ -45,13 +45,15 @@ export const theme = z.object({
   topics: z.string().max(240).default('БАНДЫ · ОДРП · GARRY’S MOD'),
   button: z.object({ title, url: link }), nav: z.array(z.object({ title, url: link })).max(12),
   footer: text, contact: z.string().max(300), socials: z.array(z.object({ title, url: https })).max(12),
+  audioUrl: z.union([https, z.literal('')]).default(''), audioTitle: z.string().max(120).default('Радио'), audioLoop: z.boolean().default(false),
+  buttonSound: z.enum(['switch', 'soft', 'pop']).default('switch'),
 });
 export const period = z.object({
   id: z.literal('main'), startsAt: time, endsAt: time,
   status: z.enum(['scheduled', 'paused', 'ended']), publication: z.enum(['auto', 'manual']),
 });
 export const ballot = z.object({ memberIds: z.array(key).max(20).refine(items => new Set(items).size === items.length), revision: z.number().int().nonnegative() });
-export const roles = ['user', 'moderator', 'admin', 'owner'] as const;
+export const roles = ['user', 'moderator', 'admin1', 'admin2', 'admin', 'admin3', 'admin4', 'admin5', 'owner'] as const;
 export type Role = typeof roles[number];
 export type Category = z.infer<typeof category> & Row;
 export type Nomination = z.infer<typeof nomination> & Row;
@@ -70,3 +72,5 @@ export type Tally = Row & { count: number };
 export type Audit = Row & { by: string; action: string; target: string; at: number; before?: unknown; after?: unknown };
 export type Result = { nominationId: string; title: string; entries: { memberId: string; nominee: string; count: number; percent: number; place: number }[]; total: number };
 export type Snapshot = Row & { finalizedAt: number; publishedAt: number | null; results: Result[] };
+export type Suggestion = Row & { userId: string; title: string; kind: 'nomination' | 'participant' | 'other'; details: string; status: string; closed: boolean; createdAt: number; updatedAt: number };
+export type SuggestionMessage = Row & { suggestionId: string; userId: string; role: Role; body: string; at: number };

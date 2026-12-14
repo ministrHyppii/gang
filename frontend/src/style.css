@@ -147,6 +147,13 @@ hr{border-color:var(--line)}
 .vote-row p{margin:5px 0 0}
 .button.danger{border:1px solid #e36370;background:#8b2635;color:white}
 .button.danger:hover{background:#a82b3c}
+.suggestions-link{font-size:.82rem;color:var(--accent);white-space:nowrap}
+.suggestion-item{display:flex;flex-direction:column;align-items:start;gap:4px;width:100%;margin-top:8px;padding:10px;border:1px solid var(--line);border-radius:7px;background:var(--base);color:var(--text);text-align:left}
+.suggestion-item.chosen{border-color:var(--accent);color:var(--accent)}
+.suggestion-item span{font-size:.8rem;color:var(--muted)}
+.suggestion-chat{display:grid;gap:8px;max-height:420px;overflow:auto;margin:14px 0;padding:12px;background:var(--base);border:1px solid var(--line);border-radius:8px}
+.suggestion-chat p{margin:0;padding:10px;background:var(--surface);border-radius:6px;white-space:pre-wrap}
+.suggestion-chat + form textarea,.panel form textarea{min-height:110px}
 .activity li{border-top:1px solid var(--line);padding:6px 0;font-size:.84rem;overflow-wrap:anywhere}
 .activity pre{white-space:pre-wrap;max-width:100%;color:var(--muted)}
 .fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:13px;margin:13px 0 20px}

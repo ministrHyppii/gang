@@ -1,0 +1,15 @@
+CREATE TABLE IF NOT EXISTS `suggestions` (
+  id Utf8 NOT NULL,
+  scope Utf8 NOT NULL,
+  payload Utf8 NOT NULL,
+  INDEX by_scope GLOBAL ON (scope),
+  PRIMARY KEY (id)
+);
+
+CREATE TABLE IF NOT EXISTS `suggestion_messages` (
+  id Utf8 NOT NULL,
+  scope Utf8 NOT NULL,
+  payload Utf8 NOT NULL,
+  INDEX by_scope GLOBAL ON (scope),
+  PRIMARY KEY (id)
+);

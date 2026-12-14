@@ -7,12 +7,12 @@ import { announce, publicCatalog } from './public.ts';
 import * as m from './model.ts';
 import type { AdminStats } from './types.ts';
 import {
-  assertSchedule, audit, catalog, clearVote, dated, deleteRecord, editable, editDocument, editRecord, fail, finalize,
-  getPeriod, getTheme, HttpError, ownVote, phase, required, saveVote, settings, stats,
+  assertSchedule, audit, catalog, clearVote, createSuggestion, dated, deleteRecord, editable, editDocument, editRecord, fail, finalize,
+  getPeriod, getTheme, HttpError, ownVote, phase, postSuggestionMessage, required, saveVote, settings, stats,
 } from './service.ts';
 import type { Document, EditableTable, SiteSettings, Version } from './service.ts';
 
-const json = (body: unknown, headers: HeadersInit = {}) => Response.json(body, { headers });
+const json = (body: unknown, headers: HeadersInit = {}, status = 200) => Response.json(body, { headers, status });
 function protect(response: Response) {
   if (!response.headers.has('Cache-Control')) response.headers.set('Cache-Control', 'no-store');
   response.headers.set('X-Content-Type-Options', 'nosniff');
@@ -69,6 +69,22 @@ export function makeApi(store: Store, cfg: Config, external = fetch) {
         ...await catalog(tx), announcements: await tx.list<m.Announcement>('announcements'),
         pages: await tx.list<Document<m.Page>>('pages'), theme: await getTheme(tx),
       })));
+      if (operation === 'suggestions' && method === 'GET') {
+        permit(actor, 'moderator');
+        return json(await store.run(async tx => (await tx.list<m.Suggestion>('suggestions')).sort((a, b) => b.updatedAt - a.updatedAt)));
+      }
+      const suggestionAdmin = operation.match(/^suggestions\/([a-z0-9][a-z0-9_-]{0,79})$/);
+      if (suggestionAdmin && method === 'PATCH') {
+        permit(actor, 'admin');
+        const input = z.object({ status: z.string().trim().min(1).max(40), closed: z.boolean() }).parse(await body(request));
+        return json(await store.run(async tx => {
+          const previous = required(await tx.get<m.Suggestion>('suggestions', suggestionAdmin[1]));
+          const updated = { ...previous, ...input, updatedAt: Date.now() };
+          await tx.put('suggestions', updated);
+          await audit(tx, actor.user.id, 'suggestion.status', updated.id, previous, updated);
+          return updated;
+        }));
+      }
       if (operation === 'stats' && method === 'GET' || operation === 'results.csv' && method === 'GET') {
         permit(actor, 'admin');
         await rate(store, actor.user.id, 'stats', 15, 60);
@@ -88,16 +104,18 @@ export function makeApi(store: Store, cfg: Config, external = fetch) {
         return json(await store.run(tx => deleteRecord(tx, deleteMatch[1] as 'nominations' | 'nominees' | 'nomination_members', deleteMatch[2], actor.user.id)));
       }
       if (operation === 'users' && method === 'GET') {
-        permit(actor, 'owner');
+        permit(actor, 'admin5');
         return json(await store.run(async tx => {
           const assigned = new Map((await tx.list<Row & { role: m.Role }>('user_roles')).map(row => [row.id, row.role]));
           return (await tx.list<m.User>('users')).map(user => ({ user, role: user.id === cfg.ownerId ? 'owner' : assigned.get(user.id) ?? 'user' }));
         }));
       }
       if (operation === 'role' && method === 'PUT') {
-        permit(actor, 'owner');
-        const input = z.object({ id: z.string().regex(/^\d{16,22}$/), role: z.enum(['user', 'moderator', 'admin']) }).parse(await body(request));
+        permit(actor, 'admin5');
+        const input = z.object({ id: z.string().regex(/^\d{16,22}$/), role: z.enum(m.roles.filter(role => role !== 'owner') as [Exclude<m.Role, 'owner'>, ...Exclude<m.Role, 'owner'>[]]) }).parse(await body(request));
         if (input.id === cfg.ownerId) fail(422, 'Владелец задаётся конфигурацией');
+        const roleLevel: Record<m.Role, number> = { user: 0, moderator: 1, admin1: 1, admin2: 2, admin: 3, admin3: 3, admin4: 4, admin5: 5, owner: 6 };
+        if (actor.role !== 'owner' && roleLevel[input.role] >= roleLevel[actor.role]) fail(403, 'Можно назначить только ранг ниже своего');
         return json(await store.run(async tx => {
           required(await tx.get('users', input.id));
           const old = await tx.get('user_roles', input.id);
@@ -155,7 +173,7 @@ export function makeApi(store: Store, cfg: Config, external = fetch) {
         }));
       }
       if (operation === 'site' && method === 'PUT') {
-        permit(actor, 'admin');
+        permit(actor, 'admin4');
         const input = siteInput.parse(await body(request));
         return json(await store.run(async tx => {
           const old = await settings(tx);
@@ -180,7 +198,7 @@ export function makeApi(store: Store, cfg: Config, external = fetch) {
         return json({ url: `/api/media/${id}` });
       }
       if (['theme', 'page'].includes(operation) && method === 'PUT') {
-        permit(actor, 'admin');
+        permit(actor, 'admin4');
         const input = documentChange.parse(await body(request));
         return json(await store.run(tx => editDocument(tx, operation === 'theme' ? 'theme' : 'page', input, actor.user.id)));
       }
@@ -200,6 +218,32 @@ export function makeApi(store: Store, cfg: Config, external = fetch) {
         }));
       }
       return fail(404, 'Раздел не найден');
+    }
+
+    if (path === '/api/suggestions' && method === 'GET') {
+      const actor = permit(await store.run(tx => identity(tx, request, cfg)), 'user');
+      return json(await store.run(async tx => (await tx.list<m.Suggestion>('suggestions', actor.user.id)).sort((a, b) => b.updatedAt - a.updatedAt)));
+    }
+    if (path === '/api/suggestions' && method === 'POST') {
+      const actor = permit(await store.run(tx => identity(tx, request, cfg)), 'user');
+      csrf(request, actor);
+      await rate(store, actor.user.id, 'suggestions', 5, 3600);
+      const input = z.object({ title: z.string().trim().min(3).max(120), kind: z.enum(['nomination', 'participant', 'other']), details: z.string().trim().min(10).max(4000) }).parse(await body(request));
+      return json(await store.run(tx => createSuggestion(tx, { id: randomUUID(), userId: actor.user.id, ...input })), {}, 201);
+    }
+    const suggestionChat = path.match(/^\/api\/suggestions\/([a-z0-9][a-z0-9_-]{0,79})\/messages$/);
+    if (suggestionChat && ['GET', 'POST'].includes(method)) {
+      const actor = permit(await store.run(tx => identity(tx, request, cfg)), 'user');
+      if (method === 'POST') csrf(request, actor);
+      if (method === 'POST') {
+        const input = z.object({ body: z.string().trim().min(1).max(3000) }).parse(await body(request));
+        return json(await store.run(tx => postSuggestionMessage(tx, suggestionChat[1], actor.user.id, actor.role, input.body)), {}, 201);
+      }
+      return json(await store.run(async tx => {
+        const suggestion = required(await tx.get<m.Suggestion>('suggestions', suggestionChat[1]));
+        if (actor.role === 'user' && suggestion.userId !== actor.user.id) fail(404, 'Предложение не найдено');
+        return (await tx.list<m.SuggestionMessage>('suggestion_messages', suggestion.id)).sort((a, b) => a.at - b.at);
+      }));
     }
 
     if (path === '/api/me' && method === 'GET') {
