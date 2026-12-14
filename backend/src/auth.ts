@@ -68,7 +68,7 @@ export function permit(actor: Identity | null, minimum: Role) {
   return actor;
 }
 
-export async function rate(store: Store, identity: string, operation: string, max: number, windowSeconds: number) {
+export async function rate(store: Store, identity: string, operation: string, max: number, windowSeconds: number, message = 'Слишком много запросов. Повторите позже') {
   const now = Date.now();
   const id = digest(`${operation}:${identity}`);
   const allowed = await store.run(async tx => {
@@ -78,7 +78,7 @@ export async function rate(store: Store, identity: string, operation: string, ma
     await tx.put('rate_limits', { ...fresh, hits: fresh.hits + 1 });
     return true;
   });
-  if (!allowed) fail(429, 'Слишком много запросов. Повторите позже');
+  if (!allowed) fail(429, message);
 }
 const loginInput = z.object({ captcha: z.string().max(8000).default(''), returnTo: z.string().regex(/^\/(?!\/)[a-zA-Z0-9/_-]*$/).max(200).default('/') });
 export async function startLogin(store: Store, cfg: Config, body: unknown, ip: string, external: typeof fetch) {
